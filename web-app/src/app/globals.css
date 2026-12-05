@@ -1179,6 +1179,361 @@ a:focus-visible {
   color: var(--muted);
 }
 
+.equity-heading > div {
+  min-width: 0;
+}
+
+.equity-heading h2 {
+  overflow-wrap: anywhere;
+}
+
+.equity-heading p {
+  max-width: 680px;
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.equity-run {
+  min-width: 130px;
+}
+
+.equity-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(300px, 0.82fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.equity-inputs,
+.equity-results {
+  min-width: 0;
+  padding: 20px;
+}
+
+.equity-results {
+  position: sticky;
+  top: 96px;
+}
+
+.calculator-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+
+.calculator-section-title > span {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  background: #e7f3ec;
+  color: var(--green-dark);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.calculator-section-title > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.calculator-section-title strong {
+  font-size: 13px;
+}
+
+.calculator-section-title small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.calculator-section-title--settings {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.equity-range-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.range-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 48px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fbfcfb;
+}
+
+.range-row--hero {
+  border-color: #8ab9a8;
+  background: #f1f8f4;
+}
+
+.range-row-label {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-right: 1px solid var(--line);
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.range-row label {
+  min-width: 0;
+}
+
+.range-row input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.range-row > button {
+  width: 38px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.equity-range-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.range-preview {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.range-preview-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+  font-size: 10px;
+}
+
+.range-preview-heading span {
+  color: var(--muted);
+}
+
+.range-matrix {
+  display: grid;
+  grid-template-columns: repeat(13, minmax(0, 1fr));
+  gap: 2px;
+  width: min(100%, 312px);
+}
+
+.range-matrix-cell {
+  aspect-ratio: 1;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 2px;
+  background: #e7ece9;
+  color: #71867e;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 6px;
+}
+
+.range-matrix-cell--selected {
+  background: var(--green);
+  color: #fff;
+}
+
+.equity-settings-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.equity-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.equity-field input,
+.equity-field select {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fbfcfb;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.equity-field input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.equity-help {
+  margin: 13px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.equity-help code {
+  color: var(--green-dark);
+}
+
+.equity-empty {
+  min-height: 350px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.equity-empty-icon {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: #edf5f0;
+  color: var(--green);
+}
+
+.equity-empty strong {
+  color: var(--ink);
+  font-family: Georgia, serif;
+  font-size: 18px;
+}
+
+.equity-empty p {
+  max-width: 250px;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.equity-empty-lines {
+  width: min(220px, 80%);
+  display: grid;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.equity-empty-lines i {
+  height: 7px;
+  border-radius: 3px;
+  background: #edf1ee;
+}
+
+.equity-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 21px;
+  padding-top: 12px;
+}
+
+.equity-result-heading {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.equity-player-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.equity-player-dot--1 { background: var(--coral); }
+.equity-player-dot--2 { background: var(--amber); }
+.equity-player-dot--3 { background: var(--blue); }
+
+.equity-result strong {
+  font-family: Georgia, serif;
+  font-size: 26px;
+}
+
+.equity-result small {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+}
+
+.equity-bar {
+  height: 9px;
+  margin-bottom: 6px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #e8eeea;
+}
+
+.equity-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--green);
+}
+
+.equity-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 5px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.equity-total > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.equity-total span,
+.equity-total small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.equity-total strong {
+  font-family: Georgia, serif;
+  font-size: 20px;
+}
+
 .history-summary {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1450,8 +1805,42 @@ a:focus-visible {
 
   .right-column,
   .lab-grid,
-  .history-summary {
+  .history-summary,
+  .equity-workspace,
+  .equity-settings-grid {
     grid-template-columns: 1fr;
+  }
+
+  .equity-results {
+    position: static;
+  }
+
+  .equity-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .equity-heading h2 {
+    font-size: 24px;
+    line-height: 1.08;
+  }
+
+  .equity-heading p {
+    font-size: 11px;
+  }
+
+  .equity-run {
+    width: 100%;
+    margin-top: 3px;
+  }
+
+  .equity-inputs,
+  .equity-results {
+    padding: 14px;
+  }
+
+  .range-preview {
+    display: none;
   }
 
   .lesson-grid {

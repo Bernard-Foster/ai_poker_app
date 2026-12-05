@@ -23,8 +23,9 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AdSlot } from "@/components/ad-slot";
+import { RangeMatrix } from "@/components/range-matrix";
 
-type View = "review" | "dojo" | "tournament" | "history";
+type View = "review" | "dojo" | "tournament" | "history" | "ranges";
 
 type NavItem = {
   id: View;
@@ -37,6 +38,7 @@ const navItems: NavItem[] = [
   { id: "dojo", label: "Dojo", icon: Sparkles },
   { id: "tournament", label: "Tournament Lab", icon: Trophy },
   { id: "history", label: "History", icon: History },
+  { id: "ranges", label: "Ranges", icon: Layers3 },
 ];
 
 const cards = [
@@ -124,10 +126,6 @@ export function PokerDashboard() {
             <span>Bot profiles</span>
           </button>
           <button className="nav-item" type="button">
-            <Layers3 size={18} />
-            <span>Ranges</span>
-          </button>
-          <button className="nav-item" type="button">
             <BarChart3 size={18} />
             <span>Progress</span>
           </button>
@@ -201,6 +199,7 @@ export function PokerDashboard() {
           {view === "dojo" && <DojoView />}
           {view === "tournament" && <TournamentView />}
           {view === "history" && <HistoryView />}
+          {view === "ranges" && <RangeCalculatorView />}
         </main>
       </div>
     </div>
@@ -536,6 +535,78 @@ function HistoryView() {
             {selected === entry.name && <div className="history-detail"><Sparkles size={16} /><p>{entry.detail}</p><button className="coach-link" type="button">Generate similar drills <ChevronRight size={15} /></button></div>}
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function RangeCalculatorView() {
+  const [ranges, setRanges] = useState(["AA,KK,AKs", "QQ-TT,AQs+,AQo"]);
+  const [board, setBoard] = useState("");
+  const [iterations, setIterations] = useState(25_000);
+  const [result, setResult] = useState<{ equities: number[]; iterations: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const calculate = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/equity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ranges, board, iterations }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message ?? body.error ?? "Calculation failed.");
+      setResult(body);
+    } catch (calculationError) {
+      setResult(null);
+      setError(calculationError instanceof Error ? calculationError.message : "Calculation failed.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="view-shell">
+      <div className="view-heading equity-heading">
+        <div><span className="eyebrow">PokerKit range engine</span><h2>Equity Calculator</h2><p>Compare exact hands or PokerStove ranges with shared cards and card-removal rules.</p></div>
+        <button className="primary-button equity-run" type="button" onClick={() => void calculate()} disabled={loading}><Activity size={16} />{loading ? "Calculating" : "Run equity"}</button>
+      </div>
+      <div className="equity-workspace">
+        <section className="lab-panel equity-inputs">
+          <div className="calculator-section-title"><span>01</span><div><strong>Set the ranges</strong><small>Heads-up to nine players</small></div></div>
+          <div className="equity-range-list">
+            {ranges.map((range, index) => (
+              <div className={`range-row ${index === 0 ? "range-row--hero" : ""}`} key={index}>
+                <span className="range-row-label">{index === 0 ? "Hero" : `V${index}`}</span>
+                <label><span className="visually-hidden">{index === 0 ? "Hero range" : `Villain ${index} range`}</span><input value={range} onChange={(event) => setRanges((current) => current.map((item, rangeIndex) => rangeIndex === index ? event.target.value : item))} placeholder="JJ+,AKs,AQs+" /></label>
+                {ranges.length > 2 && <button type="button" aria-label={`Remove ${index === 0 ? "hero" : `villain ${index}`}`} onClick={() => setRanges((current) => current.filter((_, rangeIndex) => rangeIndex !== index))}><X size={15} /></button>}
+              </div>
+            ))}
+          </div>
+          <div className="equity-range-actions"><button className="secondary-button" type="button" disabled={ranges.length >= 9} onClick={() => setRanges((current) => [...current, "random"])}><Plus size={14} />Add player</button></div>
+
+          <div className="range-preview">
+            <div className="range-preview-heading"><strong>Range density reference</strong><span>visual guide</span></div>
+            <RangeMatrix activeRange={ranges[0] ?? ""} />
+          </div>
+
+          <div className="calculator-section-title calculator-section-title--settings"><span>02</span><div><strong>Set the run</strong><small>Board and precision</small></div></div>
+          <div className="equity-settings-grid">
+            <label className="equity-field"><span>Board</span><input value={board} onChange={(event) => setBoard(event.target.value.replace(/\s/g, ""))} placeholder="As7d2c" /></label>
+            <label className="equity-field"><span>Iterations</span><select value={iterations} onChange={(event) => setIterations(Number(event.target.value))}><option value={5_000}>5,000 · Fast</option><option value={25_000}>25,000 · Standard</option><option value={100_000}>100,000 · Deep</option></select></label>
+          </div>
+          <p className="equity-help">PokerStove syntax: <code>AA</code>, <code>JJ+</code>, <code>AKs</code>, <code>AQo</code>, <code>AQs+</code>, <code>QQ-TT</code>.</p>
+        </section>
+
+        <section className="lab-panel equity-results">
+          <div className="calculator-section-title"><span>03</span><div><strong>Read the matchup</strong><small>{result ? `${result.iterations.toLocaleString()} Monte Carlo runs` : "Awaiting a calculation"}</small></div></div>
+          {error && <div className="field-error">{error}</div>}
+          {!error && !result && <div className="equity-empty"><span className="equity-empty-icon"><Activity size={25} /></span><strong>Ready when you are</strong><p>Set the ranges and board, then run the PokerKit worker.</p><div className="equity-empty-lines"><i /><i /><i /></div></div>}
+          {result && <div className="equity-bars">{result.equities.map((equity, index) => <div className="equity-result" key={index}><div className="equity-result-heading"><span className={`equity-player-dot equity-player-dot--${index}`} /><span>{index === 0 ? "Hero" : `Villain ${index}`}</span><strong>{(equity * 100).toFixed(2)}%</strong></div><div className="equity-bar"><span style={{ width: `${equity * 100}%` }} /></div><small>{ranges[index]}</small></div>)}<div className="equity-total"><div><span>Total equity</span><small>Normalized across all players</small></div><strong>{(result.equities.reduce((sum, value) => sum + value, 0) * 100).toFixed(2)}%</strong></div></div>}
+        </section>
       </div>
     </div>
   );

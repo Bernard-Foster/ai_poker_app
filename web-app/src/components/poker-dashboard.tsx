@@ -21,7 +21,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdSlot } from "@/components/ad-slot";
 
 type View = "review" | "dojo" | "tournament" | "history";
@@ -51,8 +51,41 @@ export function PokerDashboard() {
   const [view, setView] = useState<View>("review");
   const [menuOpen, setMenuOpen] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
+  const [reviewIndex, setReviewIndex] = useState(0);
+  const [importedFile, setImportedFile] = useState<{ name: string; hands: number } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const currentLabel = navItems.find((item) => item.id === view)?.label ?? "Dashboard";
+
+  useEffect(() => {
+    const readView = () => {
+      const candidate = new URLSearchParams(window.location.search).get("view");
+      if (navItems.some((item) => item.id === candidate)) {
+        setView(candidate as View);
+      }
+    };
+    readView();
+    window.addEventListener("popstate", readView);
+    return () => window.removeEventListener("popstate", readView);
+  }, []);
+
+  const navigate = (nextView: View) => {
+    setView(nextView);
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", nextView);
+    window.history.pushState({}, "", url);
+    setMenuOpen(false);
+  };
+
+  const importHistory = async (file?: File) => {
+    if (!file) return;
+    const text = await file.text();
+    const hands = text.match(/Game\s*#\d+(?:-\d+)?\s+starts/gi)?.length ?? 0;
+    setImportedFile({ name: file.name, hands });
+    setReviewIndex(0);
+    setAnswer(null);
+    setView("review");
+  };
 
   return (
     <div className="app-shell">
@@ -76,10 +109,7 @@ export function PokerDashboard() {
               <button
                 key={item.id}
                 className={`nav-item ${view === item.id ? "nav-item--active" : ""}`}
-                onClick={() => {
-                  setView(item.id);
-                  setMenuOpen(false);
-                }}
+                onClick={() => navigate(item.id)}
               >
                 <Icon size={18} />
                 <span>{item.label}</span>
@@ -131,20 +161,42 @@ export function PokerDashboard() {
             </div>
           </div>
           <div className="topbar-actions">
-            <button className="secondary-button" type="button">
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => {
+                setReviewIndex((current) => current + 1);
+                setAnswer(null);
+                navigate("review");
+              }}
+            >
               <Plus size={16} />
               New hand
             </button>
-            <button className="primary-button" type="button">
+            <button className="primary-button" type="button" onClick={() => fileInputRef.current?.click()}>
               <Upload size={16} />
               Import history
             </button>
+            <input
+              ref={fileInputRef}
+              className="visually-hidden"
+              type="file"
+              accept=".txt,text/plain"
+              onChange={(event) => void importHistory(event.target.files?.[0])}
+            />
           </div>
         </header>
 
         <main className="main-content">
           {view === "review" && (
-            <ReviewWorkspace answer={answer} onAnswer={setAnswer} />
+            <ReviewWorkspace
+              key={`${reviewIndex}-${importedFile?.name ?? "demo"}`}
+              answer={answer}
+              onAnswer={setAnswer}
+              onReset={() => setAnswer(null)}
+              scenarioIndex={reviewIndex}
+              importedFile={importedFile}
+            />
           )}
           {view === "dojo" && <DojoView />}
           {view === "tournament" && <TournamentView />}
@@ -158,20 +210,74 @@ export function PokerDashboard() {
 function ReviewWorkspace({
   answer,
   onAnswer,
+  onReset,
+  scenarioIndex,
+  importedFile,
 }: {
   answer: string | null;
   onAnswer: (answer: string) => void;
+  onReset: () => void;
+  scenarioIndex: number;
+  importedFile: { name: string; hands: number } | null;
 }) {
+  const scenarios = [
+    {
+      title: "River bluff catch",
+      table: "ClubWPT · 9-max · 15/30 blinds",
+      hero: [
+        { rank: "J", suit: "♣", red: false },
+        { rank: "Q", suit: "♠", red: false },
+      ],
+      prompt: "NightShift bets 1,100 into 2,450.",
+      equity: 38.4,
+      requiredEquity: 31,
+      bestAction: "Call 1,100",
+    },
+    {
+      title: "Flop value decision",
+      table: "Bot Field · 6-max · 25/50 blinds",
+      hero: [
+        { rank: "K", suit: "♥", red: true },
+        { rank: "K", suit: "♣", red: false },
+      ],
+      prompt: "LAG Sam c-bets 700 into a 1,150 pot.",
+      equity: 71.2,
+      requiredEquity: 27,
+      bestAction: "Raise 2,600",
+    },
+    {
+      title: "Turn draw pressure",
+      table: "Casino notes · 8-max · 100/200 blinds",
+      hero: [
+        { rank: "8", suit: "♠", red: false },
+        { rank: "7", suit: "♠", red: false },
+      ],
+      prompt: "PassivePat bets 900 into 2,100 on the turn.",
+      equity: 34.8,
+      requiredEquity: 30,
+      bestAction: "Call 900",
+    },
+  ] as const;
+  const scenario = scenarios[scenarioIndex % scenarios.length];
+  const [street, setStreet] = useState(3);
+  const [coachExpanded, setCoachExpanded] = useState(false);
+  const streets = ["Pre", "Flop", "Turn", "River"];
+  const visibleBoardCount = [0, 3, 4, 5][street];
+  const isCorrect = answer === scenario.bestAction;
+
   return (
     <div className="dashboard-grid">
       <section className="content-column">
         <div className="section-heading">
           <div>
-            <span className="eyebrow">Tonight&apos;s review</span>
-            <h2>River bluff catch</h2>
-            <p>ClubWPT  ·  9-max  ·  15/30 blinds  ·  Hand #28884650-20</p>
+            <span className="eyebrow">{importedFile ? "Imported review" : "Tonight's review"}</span>
+            <h2>{scenario.title}</h2>
+            <p>{importedFile ? `${importedFile.name} · ${importedFile.hands} detected hands` : `${scenario.table} · Hand #${28884650 + scenarioIndex}`}</p>
           </div>
-          <button className="icon-button" type="button" aria-label="Reset hand">
+          <button className="icon-button" type="button" aria-label="Reset hand" onClick={() => {
+            setStreet(3);
+            onReset();
+          }}>
             <RotateCcw size={17} />
           </button>
         </div>
@@ -201,36 +307,42 @@ function ReviewWorkspace({
               <small>22.4 BB</small>
             </div>
             <div className="hero-seat">
-              <div className="hero-cards"><PokerCard rank="J" suit="♣" /><PokerCard rank="Q" suit="♠" /></div>
-              <div className="hero-label"><strong>You</strong><span>BB · 24 BB</span></div>
+              <div className="hero-cards">{scenario.hero.map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}</div>
+              <div className="hero-label"><strong>You</strong><span>BB · {18 + scenarioIndex * 6} BB</span></div>
             </div>
 
             <div className="board">
-              {cards.slice(0, 3).map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}
-              {cards.slice(3).map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}
+              {cards.slice(0, visibleBoardCount).map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}
+              {visibleBoardCount === 0 && <span className="board-waiting">Hole cards only</span>}
             </div>
             <div className="pot-chip"><span>POT</span><strong>2,450</strong></div>
           </div>
 
           <div className="street-progress" aria-label="Replay progress">
-            <button className="progress-step progress-step--done">Pre</button>
-            <span />
-            <button className="progress-step progress-step--done">Flop</button>
-            <span />
-            <button className="progress-step progress-step--done">Turn</button>
-            <span />
-            <button className="progress-step progress-step--active">River</button>
+            {streets.map((label, index) => (
+              <button
+                key={label}
+                className={`progress-step ${index < street ? "progress-step--done" : ""} ${index === street ? "progress-step--active" : ""}`}
+                onClick={() => {
+                  setStreet(index);
+                  onReset();
+                }}
+                type="button"
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
         <div className="decision-panel">
           <div className="decision-copy">
-            <span className="eyebrow">Decision point</span>
-            <h3>NightShift bets 1,100 into 2,450.</h3>
-            <p>Required equity: <strong>31.0%</strong> · Hero equity vs range: <strong>38.4%</strong></p>
+            <span className="eyebrow">Decision point · {streets[street]}</span>
+            <h3>{scenario.prompt}</h3>
+            <p>Required equity: <strong>{scenario.requiredEquity.toFixed(1)}%</strong> · Hero equity vs range: <strong>{scenario.equity.toFixed(1)}%</strong></p>
           </div>
           <div className="decision-actions">
-            {["Fold", "Call 1,100", "Raise 2,600"].map((label) => (
+            {["Fold", scenario.bestAction === "Call 1,100" ? "Call 1,100" : scenario.bestAction === "Call 900" ? "Call 900" : "Call 700", "Raise 2,600"].map((label) => (
               <button
                 key={label}
                 className={`decision-button ${answer === label ? "decision-button--selected" : ""}`}
@@ -242,12 +354,12 @@ function ReviewWorkspace({
             ))}
           </div>
           {answer && (
-            <div className={`feedback ${answer.startsWith("Call") ? "feedback--good" : "feedback--warning"}`}>
-              <strong>{answer.startsWith("Call") ? "Correct action" : "Reconsider the range"}</strong>
+            <div className={`feedback ${isCorrect ? "feedback--good" : "feedback--warning"}`}>
+              <strong>{isCorrect ? "Correct action" : "Reconsider the line"}</strong>
               <p>
-                {answer.startsWith("Call")
-                  ? "You have enough equity to continue. Raising is risky because weaker hands fold and stronger hands continue."
-                  : "Against this displayed range, the call captures more value. Compare your hand with the 31% break-even threshold."}
+                {isCorrect
+                  ? `${scenario.bestAction} reaches the profitable branch with ${scenario.equity.toFixed(1)}% equity against the displayed range.`
+                  : `Against this range, ${scenario.bestAction.toLowerCase()} performs best. Compare the EV of continuing with ${scenario.equity.toFixed(1)}% equity against the ${scenario.requiredEquity}% threshold.`}
               </p>
             </div>
           )}
@@ -261,9 +373,10 @@ function ReviewWorkspace({
             <div><strong>Coach note</strong><small>Calculated context</small></div>
           </div>
           <p className="coach-lede">This is a defend, not a pump.</p>
-          <p>Queens and jacks beat enough of the opponent&apos;s missed-draw bluffs to meet the river price.</p>
-          <div className="coach-metric"><span>Confidence</span><strong>High</strong></div>
-          <button className="coach-link" type="button">Open full explanation <ChevronRight size={15} /></button>
+          <p>{scenario.equity}% equity clears the required threshold by {(scenario.equity - scenario.requiredEquity).toFixed(1)} percentage points.</p>
+          {coachExpanded && <p>The recommendation assumes the villain range shown below. Tightening it materially can change which action is best.</p>}
+          <div className="coach-metric"><span>Confidence</span><strong>{scenario.equity - scenario.requiredEquity > 8 ? "High" : "Medium"}</strong></div>
+          <button className="coach-link" type="button" onClick={() => setCoachExpanded((current) => !current)}>{coachExpanded ? "Hide details" : "Open full explanation"} <ChevronRight size={15} /></button>
         </section>
 
         <section className="metric-row">
@@ -294,62 +407,134 @@ function ReviewWorkspace({
 }
 
 function DojoView() {
-  const lessons = [
-    ["Early stage", "Open by position", 72],
-    ["Bubble", "ICM pressure", 28],
-    ["Final table", "Big-stack leverage", 0],
-    ["Heads-up", "Range adaptation", 0],
-  ] as const;
+  const [lessons, setLessons] = useState([
+    { stage: "Early stage", title: "Open by position", progress: 72, prompt: "UTG opens 9 BB effective. Choose the profitable opening range." },
+    { stage: "Bubble", title: "ICM pressure", progress: 28, prompt: "A short stack covers 3 BB. Decide which medium-stack opens survive the bubble." },
+    { stage: "Final table", title: "Big-stack leverage", progress: 0, prompt: "Pressure a medium stack without risking the ladder against the other big stack." },
+    { stage: "Heads-up", title: "Range adaptation", progress: 0, prompt: "The opponent folds too often to button 3-bets. Build the adjustment." },
+  ]);
+  const [activeLesson, setActiveLesson] = useState<number | null>(null);
+  const current = activeLesson === null ? null : lessons[activeLesson];
 
   return (
     <div className="view-shell">
-      <div className="view-heading"><div><span className="eyebrow">Road to the final table</span><h2>Choose your next skill</h2></div><span className="streak-chip"><Flame size={15} /> 4-day streak</span></div>
+      <div className="view-heading">
+        <div><span className="eyebrow">Road to the final table</span><h2>Choose your next skill</h2></div>
+        <span className="streak-chip"><Flame size={15} /> 4-day streak</span>
+      </div>
       <div className="lesson-grid">
-        {lessons.map(([stage, title, progress], index) => (
-          <button className="lesson-card" type="button" key={stage}>
+        {lessons.map((lesson, index) => (
+          <button className={`lesson-card ${activeLesson === index ? "lesson-card--active" : ""}`} type="button" key={lesson.stage} onClick={() => setActiveLesson(index)}>
             <span className="lesson-number">0{index + 1}</span>
-            <small>{stage}</small>
-            <strong>{title}</strong>
-            <div className="lesson-progress"><span style={{ width: `${progress}%` }} /></div>
-            <div className="lesson-footer"><span>{progress}% mastered</span><Play size={15} /></div>
+            <small>{lesson.stage}</small>
+            <strong>{lesson.title}</strong>
+            <div className="lesson-progress"><span style={{ width: `${lesson.progress}%` }} /></div>
+            <div className="lesson-footer"><span>{lesson.progress}% mastered</span><Play size={15} /></div>
           </button>
         ))}
       </div>
+      {current && activeLesson !== null && (
+        <section className="lesson-session">
+          <div><span className="eyebrow">Interactive drill</span><h3>{current.title}</h3><p>{current.prompt}</p></div>
+          <div className="lesson-options">
+            {["Play tight", "Continue balanced", "Pressure wider"].map((option) => (
+              <button className="decision-button" key={option} type="button" onClick={() => {
+                setLessons((items) => items.map((item, index) => index === activeLesson ? { ...item, progress: Math.min(100, item.progress + 8) } : item));
+              }}>{option}</button>
+            ))}
+          </div>
+          <div className="lesson-reward"><Sparkles size={16} /><span>Complete a decision to advance mastery and add it to your review queue.</span></div>
+        </section>
+      )}
       <AdSlot placement="feed" />
     </div>
   );
 }
 
 function TournamentView() {
+  const [mix, setMix] = useState({ LAG: 25, TAG: 25, Passive: 30, Nit: 20 });
+  const [startingStack, setStartingStack] = useState(25);
+  const [blindMinutes, setBlindMinutes] = useState(4);
+  const [skill, setSkill] = useState("Club player");
+  const [variables, setVariables] = useState({ Aggression: 62, "Bluff frequency": 44, "Calling station": 38, "ICM awareness": 71 });
+  const [run, setRun] = useState<{ active: boolean; hand: number; stack: number } | null>(null);
+  const mixTotal = Object.values(mix).reduce((total, value) => total + value, 0);
+
+  const setFieldValue = (key: keyof typeof mix, value: number) => setMix((current) => ({ ...current, [key]: value }));
+  const setVariable = (key: keyof typeof variables, value: number) => setVariables((current) => ({ ...current, [key]: value }));
+
   return (
     <div className="view-shell">
-      <div className="view-heading"><div><span className="eyebrow">Bot tournament lab</span><h2>Build a field that attacks your leak</h2></div><button className="primary-button"><Play size={16} />Start run</button></div>
+      <div className="view-heading">
+        <div><span className="eyebrow">Bot tournament lab</span><h2>Build a field that attacks your leak</h2></div>
+        <button className="primary-button" type="button" disabled={mixTotal !== 100} onClick={() => setRun({ active: true, hand: 1, stack: startingStack * 4 })}><Play size={16} />Start run</button>
+      </div>
       <div className="lab-grid">
-        <section className="lab-panel"><div className="panel-heading"><strong>Field mix</strong><span>6 players</span></div><BotMix label="LAG" value="25%" color="green" /><BotMix label="TAG" value="25%" color="blue" /><BotMix label="Passive" value="30%" color="amber" /><BotMix label="Nit" value="20%" color="gray" /></section>
-        <section className="lab-panel"><div className="panel-heading"><strong>Structure</strong><span>Turbo MTT</span></div><div className="setting-row"><span>Starting stack</span><strong>25 BB</strong></div><div className="setting-row"><span>Blind levels</span><strong>4 minutes</strong></div><div className="setting-row"><span>Average skill</span><strong>Club player</strong></div><div className="setting-row"><span>Current run</span><strong className="status-ready">Ready</strong></div></section>
-        <section className="lab-panel lab-panel--wide"><div className="panel-heading"><strong>Personality variables</strong><span>Editable in Pro</span></div><div className="variable-grid"><Variable label="Aggression" value={62} /><Variable label="Bluff frequency" value={44} /><Variable label="Calling station" value={38} /><Variable label="ICM awareness" value={71} /></div></section>
+        <section className="lab-panel">
+          <div className="panel-heading"><strong>Field mix</strong><span>6 players · {mixTotal}%</span></div>
+          {(Object.entries(mix) as [keyof typeof mix, number][]).map(([label, value], index) => <BotMix key={label} label={label} value={value} color={["green", "blue", "amber", "gray"][index]} onChange={(next) => setFieldValue(label, next)} />)}
+          {mixTotal !== 100 && <p className="field-error">Adjust the mix to total exactly 100% before starting.</p>}
+        </section>
+        <section className="lab-panel">
+          <div className="panel-heading"><strong>Structure</strong><span>Custom</span></div>
+          <label className="setting-control"><span>Starting stack</span><select value={startingStack} onChange={(event) => setStartingStack(Number(event.target.value))}><option value={15}>15 BB</option><option value={25}>25 BB</option><option value={40}>40 BB</option><option value={60}>60 BB</option></select></label>
+          <label className="setting-control"><span>Blind levels</span><select value={blindMinutes} onChange={(event) => setBlindMinutes(Number(event.target.value))}><option value={2}>2 minutes</option><option value={4}>4 minutes</option><option value={6}>6 minutes</option><option value={10}>10 minutes</option></select></label>
+          <label className="setting-control"><span>Average skill</span><select value={skill} onChange={(event) => setSkill(event.target.value)}><option>Beginner</option><option>Club player</option><option>Online reg</option><option>Advanced</option></select></label>
+          <div className="setting-row"><span>Current run</span><strong className="status-ready">{run ? `Hand ${run.hand}` : "Ready"}</strong></div>
+        </section>
+        <section className="lab-panel lab-panel--wide">
+          <div className="panel-heading"><strong>Personality variables</strong><span>Drag to shape the bot field</span></div>
+          <div className="variable-grid">{(Object.entries(variables) as [keyof typeof variables, number][]).map(([label, value]) => <Variable key={label} label={label} value={value} onChange={(next) => setVariable(label, next)} />)}</div>
+        </section>
+        {run && (
+          <section className="run-panel lab-panel lab-panel--wide">
+            <div><span className="eyebrow">Live simulation</span><h3>Hand {run.hand} · Early stage</h3><p>You have {run.stack} chips. The field is {mix.LAG}% LAG, {mix.Passive}% passive, and {mix.TAG}% TAG.</p></div>
+            <div className="run-actions"><button className="secondary-button" type="button" onClick={() => setRun(null)}>End run</button><button className="primary-button" type="button" onClick={() => setRun((current) => current ? { ...current, hand: current.hand + 1, stack: Math.max(0, current.stack + 75 - (current.hand * 9)) } : current)}>Play next hand</button></div>
+          </section>
+        )}
       </div>
     </div>
   );
 }
 
-function BotMix({ label, value, color }: { label: string; value: string; color: string }) {
-  return <div className="bot-mix"><span className={`bot-dot bot-dot--${color}`} /><strong>{label}</strong><span>{value}</span></div>;
+function BotMix({ label, value, color, onChange }: { label: string; value: number; color: string; onChange: (value: number) => void }) {
+  return <label className="bot-mix"><span className={`bot-dot bot-dot--${color}`} /><strong>{label}</strong><input aria-label={`${label} percentage`} type="range" min="0" max="60" value={value} onChange={(event) => onChange(Number(event.target.value))} /><span>{value}%</span></label>;
 }
 
-function Variable({ label, value }: { label: string; value: number }) {
-  return <div className="variable"><div><span>{label}</span><strong>{value}%</strong></div><div className="variable-track"><span style={{ width: `${value}%` }} /></div></div>;
+function Variable({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  return <label className="variable"><div><span>{label}</span><strong>{value}%</strong></div><input aria-label={label} type="range" min="0" max="100" value={value} onChange={(event) => onChange(Number(event.target.value))} /><div className="variable-track"><span style={{ width: `${value}%` }} /></div></label>;
 }
+
+const tournamentHistory = [
+  { name: "ClubWPT 6-Max Daily", when: "Today · 42 hands", stage: "Final table", decision: "Missed c-bet", score: 74, detail: "You preserved 4.2 BB by checking two marginal rivers, but missed 2.1 BB in flop continuation spots.", source: "Imported" },
+  { name: "Bot Field · Aggressive", when: "Yesterday · 31 hands", stage: "In the money", decision: "Bubble 3-bet", score: 86, detail: "Your bubble aggression matched the field profile and earned an estimated 1.8% tournament-equity gain.", source: "Simulation" },
+  { name: "Friday Night $20", when: "Dec 2 · 67 hands", stage: "Middle stage", decision: "River sizing", score: 80, detail: "Thin-value lines improved, while the river calling range remained too wide against passive players.", source: "Manual" },
+  { name: "Sunday Deep Stack", when: "Nov 28 · 112 hands", stage: "Early stage", decision: "Position leaks", score: 69, detail: "Opening the cutoff too wide and under-defending the big blind created the largest score loss.", source: "Imported" },
+];
 
 function HistoryView() {
+  const [filter, setFilter] = useState("All");
+  const [selected, setSelected] = useState<string | null>(null);
+  const filteredHistory = filter === "All" ? tournamentHistory : tournamentHistory.filter((entry) => entry.source === filter);
+  const averageScore = Math.round(filteredHistory.reduce((total, entry) => total + entry.score, 0) / Math.max(1, filteredHistory.length));
+  const reviewedHands = filteredHistory.length * 42;
+
   return (
     <div className="view-shell">
-      <div className="view-heading"><div><span className="eyebrow">Analysis archive</span><h2>Your tournament history</h2></div><button className="secondary-button"><Clock3 size={16} />Last 30 days</button></div>
-      <div className="history-summary"><HistoryMetric label="Hands reviewed" value="84" delta="+18" /><HistoryMetric label="Decision score" value="78" delta="+6" /><HistoryMetric label="Biggest leak" value="River calls" delta="-2.1 BB/100" /><HistoryMetric label="Study time" value="4h 20m" delta="This month" /></div>
+      <div className="view-heading">
+        <div><span className="eyebrow">Analysis archive</span><h2>Your tournament history</h2></div>
+        <label className="history-filter"><Clock3 size={16} /><select value={filter} onChange={(event) => setFilter(event.target.value)}><option>All</option><option>Imported</option><option>Simulation</option><option>Manual</option></select></label>
+      </div>
+      <div className="history-summary"><HistoryMetric label="Hands reviewed" value={String(reviewedHands)} delta={`${filteredHistory.length} sessions`} /><HistoryMetric label="Decision score" value={String(averageScore)} delta={averageScore >= 80 ? "Strong trend" : "Review next"} /><HistoryMetric label="Biggest leak" value="River calls" delta="-2.1 BB/100" /><HistoryMetric label="Study time" value={`${filteredHistory.length + 1}h 20m`} delta="Selected period" /></div>
       <div className="history-list">
         <div className="history-head"><span>Tournament</span><span>Stage</span><span>Key decision</span><span>Score</span></div>
-        {["ClubWPT 6-Max Daily", "Bot Field · Aggressive", "Friday Night $20"].map((name, index) => (
-          <button className="history-row" key={name} type="button"><span><strong>{name}</strong><small>{index === 0 ? "Today · 42 hands" : index === 1 ? "Yesterday · 31 hands" : "Dec 2 · 67 hands"}</small></span><span>{index === 0 ? "Final table" : "In the money"}</span><span>{index === 1 ? "Bubble 3-bet" : index === 2 ? "River sizing" : "Missed c-bet"}</span><strong className={index === 1 ? "score-good" : ""}>{index === 1 ? 86 : 74 + index * 3}</strong></button>
+        {filteredHistory.map((entry) => (
+          <div key={entry.name}>
+            <button className={`history-row ${selected === entry.name ? "history-row--selected" : ""}`} type="button" onClick={() => setSelected((current) => current === entry.name ? null : entry.name)}>
+              <span><strong>{entry.name}</strong><small>{entry.when} · {entry.source}</small></span><span>{entry.stage}</span><span>{entry.decision}</span><strong className={entry.score >= 80 ? "score-good" : ""}>{entry.score}</strong>
+            </button>
+            {selected === entry.name && <div className="history-detail"><Sparkles size={16} /><p>{entry.detail}</p><button className="coach-link" type="button">Generate similar drills <ChevronRight size={15} /></button></div>}
+          </div>
         ))}
       </div>
     </div>

@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import json
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from dev_server import EquityHandler
+
+
+class EquityHttpTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), EquityHandler)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.base_url = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
+    def post(self, payload: object, path: str = "/equity") -> tuple[int, dict]:
+        request = Request(
+            f"{self.base_url}{path}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=10) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            with error:
+                return error.code, json.loads(error.read())
+
+    def test_valid_request_returns_normalized_equities(self) -> None:
+        status, body = self.post(
+            {
+                "ranges": ["AsKh", "QdQc"],
+                "board": "",
+                "iterations": 1_000,
+            }
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["players"], 2)
+        self.assertAlmostEqual(sum(body["equities"]), 1.0, places=7)
+
+    def test_invalid_request_returns_400(self) -> None:
+        status, body = self.post(
+            {"ranges": ["AA"], "board": "", "iterations": 100}
+        )
+
+        self.assertEqual(status, 400)
+        self.assertEqual(body["error"], "INVALID_REQUEST")
+
+    def test_unknown_path_returns_404(self) -> None:
+        status, body = self.post({}, path="/missing")
+
+        self.assertEqual(status, 404)
+        self.assertEqual(body["error"], "NOT_FOUND")
+
+
+if __name__ == "__main__":
+    unittest.main()

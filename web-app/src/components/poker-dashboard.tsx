@@ -24,6 +24,11 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { AdSlot } from "@/components/ad-slot";
 import { RangeMatrix } from "@/components/range-matrix";
+import { botTemplates, defaultBotTemplate } from "@/lib/bots/templates";
+import type {
+  TournamentAction,
+  TournamentSnapshot,
+} from "@/lib/tournament/engine";
 
 type View = "review" | "dojo" | "tournament" | "history" | "ranges";
 
@@ -451,53 +456,192 @@ function DojoView() {
 }
 
 function TournamentView() {
-  const [mix, setMix] = useState({ LAG: 25, TAG: 25, Passive: 30, Nit: 20 });
   const [startingStack, setStartingStack] = useState(25);
   const [blindMinutes, setBlindMinutes] = useState(4);
   const [skill, setSkill] = useState("Club player");
-  const [variables, setVariables] = useState({ Aggression: 62, "Bluff frequency": 44, "Calling station": 38, "ICM awareness": 71 });
-  const [run, setRun] = useState<{ active: boolean; hand: number; stack: number } | null>(null);
-  const mixTotal = Object.values(mix).reduce((total, value) => total + value, 0);
-
-  const setFieldValue = (key: keyof typeof mix, value: number) => setMix((current) => ({ ...current, [key]: value }));
+  const [selectedTemplateId, setSelectedTemplateId] = useState(defaultBotTemplate.id);
+  const [variables, setVariables] = useState({
+    Aggression: defaultBotTemplate.variables.aggression,
+    "Bluff frequency": defaultBotTemplate.variables.bluffFrequency,
+    "Calling station": defaultBotTemplate.variables.callingStation,
+    "ICM awareness": defaultBotTemplate.variables.icmAwareness,
+  });
+  const [run, setRun] = useState<TournamentSnapshot | null>(null);
+  const [tournamentBusy, setTournamentBusy] = useState(false);
+  const selectedTemplate = botTemplates.find((template) => template.id === selectedTemplateId) ?? defaultBotTemplate;
   const setVariable = (key: keyof typeof variables, value: number) => setVariables((current) => ({ ...current, [key]: value }));
+  const selectTemplate = (templateId: string) => {
+    const template = botTemplates.find((candidate) => candidate.id === templateId);
+    if (!template) return;
+    setSelectedTemplateId(template.id);
+    setVariables({
+      Aggression: template.variables.aggression,
+      "Bluff frequency": template.variables.bluffFrequency,
+      "Calling station": template.variables.callingStation,
+      "ICM awareness": template.variables.icmAwareness,
+    });
+  };
+  const startTournament = async () => {
+    setTournamentBusy(true);
+    try {
+      const response = await fetch("/api/tournament", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "start",
+          startingStackBb: startingStack,
+          levelMinutes: blindMinutes,
+          templateId: selectedTemplateId,
+          profileOverrides: {
+            aggression: variables.Aggression,
+            bluffFrequency: variables["Bluff frequency"],
+            callingStation: variables["Calling station"],
+            icmAwareness: variables["ICM awareness"],
+          },
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message ?? body.error);
+      setRun(body.tournament as TournamentSnapshot);
+    } finally {
+      setTournamentBusy(false);
+    }
+  };
+  const takeTournamentAction = async (action: TournamentAction, amount?: number) => {
+    if (!run) return;
+    setTournamentBusy(true);
+    try {
+      const response = await fetch("/api/tournament", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "act",
+          tournamentId: run.id,
+          pokerAction: action,
+          amount,
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message ?? body.error);
+      setRun(body.tournament as TournamentSnapshot);
+    } finally {
+      setTournamentBusy(false);
+    }
+  };
+  const nextTournamentHand = async () => {
+    if (!run) return;
+    setTournamentBusy(true);
+    try {
+      const response = await fetch("/api/tournament", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "next-hand", tournamentId: run.id }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message ?? body.error);
+      setRun(body.tournament as TournamentSnapshot);
+    } finally {
+      setTournamentBusy(false);
+    }
+  };
+
+  const tournamentId = run?.id;
+  const tournamentStatus = run?.status;
+  useEffect(() => {
+    if (!tournamentId || tournamentStatus === "complete") return;
+    const timer = window.setInterval(async () => {
+      const response = await fetch(`/api/tournament?tournamentId=${tournamentId}`, {
+        cache: "no-store",
+      });
+      if (response.ok) {
+        const body = await response.json();
+        setRun(body.tournament as TournamentSnapshot);
+      }
+    }, 1_000);
+    return () => window.clearInterval(timer);
+  }, [tournamentId, tournamentStatus]);
 
   return (
     <div className="view-shell">
       <div className="view-heading">
         <div><span className="eyebrow">Bot tournament lab</span><h2>Build a field that attacks your leak</h2></div>
-        <button className="primary-button" type="button" disabled={mixTotal !== 100} onClick={() => setRun({ active: true, hand: 1, stack: startingStack * 4 })}><Play size={16} />Start run</button>
+        <button className="primary-button" type="button" disabled={tournamentBusy} onClick={() => void startTournament()}><Play size={16} />{tournamentBusy ? "Starting" : run ? "Restart tournament" : "Start tournament"}</button>
       </div>
+      <section className="bot-level-panel">
+        <div className="panel-heading"><strong>Bot level</strong><span>Choose the field personality</span></div>
+        <div className="bot-levels">
+          {botTemplates.map((template) => (
+            <button
+              className={`bot-level ${selectedTemplateId === template.id ? "bot-level--active" : ""}`}
+              key={template.id}
+              type="button"
+              onClick={() => selectTemplate(template.id)}
+              aria-pressed={selectedTemplateId === template.id}
+            >
+              <span>{template.level}</span>
+              <strong>{template.shortName}</strong>
+              <small>{template.variables.aggression}% aggression</small>
+            </button>
+          ))}
+        </div>
+        <p className="bot-level-description"><strong>{selectedTemplate.name}:</strong> {selectedTemplate.description}</p>
+      </section>
       <div className="lab-grid">
         <section className="lab-panel">
-          <div className="panel-heading"><strong>Field mix</strong><span>6 players · {mixTotal}%</span></div>
-          {(Object.entries(mix) as [keyof typeof mix, number][]).map(([label, value], index) => <BotMix key={label} label={label} value={value} color={["green", "blue", "amber", "gray"][index]} onChange={(next) => setFieldValue(label, next)} />)}
-          {mixTotal !== 100 && <p className="field-error">Adjust the mix to total exactly 100% before starting.</p>}
+          <div className="panel-heading"><strong>Field</strong><span>24 players · 2 tables</span></div>
+          <div className="setting-row"><span>Hero table</span><strong>12 seats</strong></div>
+          <div className="setting-row"><span>Secondary table</span><strong>12 seats</strong></div>
+          <div className="setting-row"><span>Bot template</span><strong>{selectedTemplate.name}</strong></div>
+          <div className="setting-row"><span>Profile skill</span><strong>{selectedTemplate.skill}</strong></div>
         </section>
         <section className="lab-panel">
           <div className="panel-heading"><strong>Structure</strong><span>Custom</span></div>
           <label className="setting-control"><span>Starting stack</span><select value={startingStack} onChange={(event) => setStartingStack(Number(event.target.value))}><option value={15}>15 BB</option><option value={25}>25 BB</option><option value={40}>40 BB</option><option value={60}>60 BB</option></select></label>
           <label className="setting-control"><span>Blind levels</span><select value={blindMinutes} onChange={(event) => setBlindMinutes(Number(event.target.value))}><option value={2}>2 minutes</option><option value={4}>4 minutes</option><option value={6}>6 minutes</option><option value={10}>10 minutes</option></select></label>
           <label className="setting-control"><span>Average skill</span><select value={skill} onChange={(event) => setSkill(event.target.value)}><option>Beginner</option><option>Club player</option><option>Online reg</option><option>Advanced</option></select></label>
-          <div className="setting-row"><span>Current run</span><strong className="status-ready">{run ? `Hand ${run.hand}` : "Ready"}</strong></div>
+          <div className="setting-row"><span>Current run</span><strong className="status-ready">{run ? `Hand ${run.handNumber}` : "Ready"}</strong></div>
         </section>
         <section className="lab-panel lab-panel--wide">
           <div className="panel-heading"><strong>Personality variables</strong><span>Drag to shape the bot field</span></div>
           <div className="variable-grid">{(Object.entries(variables) as [keyof typeof variables, number][]).map(([label, value]) => <Variable key={label} label={label} value={value} onChange={(next) => setVariable(label, next)} />)}</div>
         </section>
         {run && (
-          <section className="run-panel lab-panel lab-panel--wide">
-            <div><span className="eyebrow">Live simulation</span><h3>Hand {run.hand} · Early stage</h3><p>You have {run.stack} chips. The field is {mix.LAG}% LAG, {mix.Passive}% passive, and {mix.TAG}% TAG.</p></div>
-            <div className="run-actions"><button className="secondary-button" type="button" onClick={() => setRun(null)}>End run</button><button className="primary-button" type="button" onClick={() => setRun((current) => current ? { ...current, hand: current.hand + 1, stack: Math.max(0, current.stack + 75 - (current.hand * 9)) } : current)}>Play next hand</button></div>
+          <section className="live-tournament lab-panel lab-panel--wide">
+            <div className="live-tournament-header">
+              <div><span className="eyebrow">Live tournament · {run.tableId === "final-table" ? "Final table" : "Two-table stage"}</span><h3>Hand {run.handNumber} · {run.remainingPlayers}/24 remaining</h3><p>Level {run.level} · {run.smallBlind}/{run.bigBlind} + {run.ante} ante · {Math.floor(run.levelSecondsRemaining / 60)}:{String(run.levelSecondsRemaining % 60).padStart(2, "0")}</p></div>
+              <div className="live-pot"><span>Pot</span><strong>{run.pot}</strong></div>
+            </div>
+            <div className="live-board">{run.board.length === 0 ? <span>Board not dealt</span> : run.board.map((card) => <span className="mini-card" key={`${card.rank}${card.suit}`}>{card.rank}<i>{card.suit.toUpperCase()}</i></span>)}</div>
+            <div className="live-table-status"><span>{run.lastAction ?? "Waiting for action"}</span><strong>{run.handComplete ? "Hand complete" : run.awaitingHero ? "Your action" : "Bots acting"}</strong></div>
+            <div className="live-players">
+              {run.players.map((player) => (
+                <div className={`live-player ${player.isHero ? "live-player--hero" : ""} ${player.eliminated ? "live-player--out" : ""}`} key={player.seat}>
+                  <span>{player.isHero ? "You" : player.name}</span>
+                  <strong>{player.stack}</strong>
+                  <small>{player.contribution ? `Bet ${player.contribution}` : player.eliminated ? "Out" : `Seat ${player.seat + 1}`}</small>
+                  {player.cards && <div className="mini-hole-cards">{player.cards.map((card) => <span key={`${card.rank}${card.suit}`}>{card.rank}{card.suit.toUpperCase()}</span>)}</div>}
+                </div>
+              ))}
+            </div>
+            <div className="live-actions">
+              {run.status === "complete" ? (
+                <span className="tournament-complete">Tournament complete · One player remains</span>
+              ) : run.handComplete ? (
+                <button className="primary-button" type="button" disabled={tournamentBusy} onClick={() => void nextTournamentHand()}>Deal next hand</button>
+              ) : run.awaitingHero ? (
+                run.legalActions.map((action) => (
+                  <button className="decision-button" type="button" key={action.type} disabled={tournamentBusy} onClick={() => void takeTournamentAction(action.type, action.minAmount)}>
+                    {action.type === "call" ? `Call ${action.minAmount ?? 0}` : action.type === "bet" || action.type === "raise" ? `${action.type} ${action.minAmount ?? 0}` : action.type}
+                  </button>
+                ))
+              ) : null}
+              <button className="secondary-button" type="button" onClick={() => setRun(null)}>End display</button>
+            </div>
           </section>
         )}
       </div>
     </div>
   );
-}
-
-function BotMix({ label, value, color, onChange }: { label: string; value: number; color: string; onChange: (value: number) => void }) {
-  return <label className="bot-mix"><span className={`bot-dot bot-dot--${color}`} /><strong>{label}</strong><input aria-label={`${label} percentage`} type="range" min="0" max="60" value={value} onChange={(event) => onChange(Number(event.target.value))} /><span>{value}%</span></label>;
 }
 
 function Variable({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {

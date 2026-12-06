@@ -1,0 +1,626 @@
+import { Table } from "poker-ts";
+import {
+  botTemplates,
+  defaultBotTemplate,
+  type BotTemplate,
+} from "@/lib/bots/templates";
+
+export type TournamentAction = "fold" | "check" | "call" | "bet" | "raise";
+
+export type PublicCard = {
+  rank: string;
+  suit: string;
+};
+
+type BlindLevel = {
+  smallBlind: number;
+  bigBlind: number;
+  ante: number;
+};
+
+export type TournamentPlayer = {
+  seat: number;
+  name: string;
+  isHero: boolean;
+  templateId?: string;
+  stack: number;
+  contribution: number;
+  active: boolean;
+  eliminated: boolean;
+  cards: PublicCard[] | null;
+};
+
+export type TournamentSnapshot = {
+  id: string;
+  status: "lobby" | "running" | "complete";
+  fieldSize: 24;
+  remainingPlayers: number;
+  chipsInPlay: number;
+  tableId: string;
+  secondaryTablePlayers: number;
+  heroSeat: number;
+  handNumber: number;
+  level: number;
+  levelSecondsRemaining: number;
+  smallBlind: number;
+  bigBlind: number;
+  ante: number;
+  board: PublicCard[];
+  pot: number;
+  players: TournamentPlayer[];
+  currentPlayerSeat: number | null;
+  awaitingHero: boolean;
+  legalActions: Array<{
+    type: TournamentAction;
+    minAmount?: number;
+    maxAmount?: number;
+  }>;
+  lastAction: string | null;
+  handComplete: boolean;
+};
+
+export type TournamentOptions = {
+  id?: string;
+  seed?: number;
+  startingStackBb: number;
+  levelMinutes: number;
+  templateId: string;
+  profileOverrides?: Partial<BotTemplate["variables"]>;
+};
+
+const BLIND_LEVELS: BlindLevel[] = [
+  { smallBlind: 25, bigBlind: 50, ante: 0 },
+  { smallBlind: 50, bigBlind: 100, ante: 10 },
+  { smallBlind: 75, bigBlind: 150, ante: 15 },
+  { smallBlind: 100, bigBlind: 200, ante: 25 },
+  { smallBlind: 150, bigBlind: 300, ante: 30 },
+  { smallBlind: 200, bigBlind: 400, ante: 50 },
+  { smallBlind: 300, bigBlind: 600, ante: 75 },
+];
+
+function cardToPublic(card: {
+  rank: string;
+  suit: "clubs" | "diamonds" | "hearts" | "spades";
+}): PublicCard {
+  return {
+    rank: card.rank,
+    suit: { clubs: "c", diamonds: "d", hearts: "h", spades: "s" }[card.suit],
+  };
+}
+
+function xorshift(seed: number) {
+  let value = seed || 0x9e3779b9;
+  return () => {
+    value ^= value << 13;
+    value ^= value >>> 17;
+    value ^= value << 5;
+    return (value >>> 0) / 0x1_0000_0000;
+  };
+}
+
+export class TournamentEngine {
+  readonly id: string;
+  private table: InstanceType<typeof Table>;
+  private secondaryTable: InstanceType<typeof Table> | null;
+  private readonly random: () => number;
+  private heroSeat = 0;
+  private playerNames: string[];
+  private secondaryNames: string[];
+  private templates: Array<BotTemplate | null>;
+  private secondaryTemplates: Array<BotTemplate | null>;
+  private handNumber = 0;
+  private primaryHandStartChips = 0;
+  private level = 1;
+  private levelEndsAt: number;
+  private lastAction: string | null = null;
+  private handComplete = false;
+  private button = 0;
+  private secondaryButton = 0;
+  private mergedIntoFinalTable = false;
+  private readonly startingStack: number;
+  private readonly levelMilliseconds: number;
+  private status: "lobby" | "running" | "complete" = "lobby";
+
+  constructor(options: TournamentOptions, now = Date.now()) {
+    this.id = options.id ?? `tour-${crypto.randomUUID()}`;
+    this.random = xorshift(options.seed ?? Date.now());
+    this.startingStack = BLIND_LEVELS[0].bigBlind * options.startingStackBb;
+    this.levelMilliseconds = options.levelMinutes * 60_000;
+    this.levelEndsAt = now + this.levelMilliseconds;
+    const selected =
+      botTemplates.find((template) => template.id === options.templateId) ??
+      defaultBotTemplate;
+    this.templates = [
+      null,
+      ...Array.from({ length: 11 }, (_, index) => ({
+        ...selected,
+        id: `${selected.id}-${index + 1}`,
+        variables: {
+          ...selected.variables,
+          ...options.profileOverrides,
+        },
+      })),
+    ];
+    this.playerNames = [
+      "You",
+      "RiverRose",
+      "ChipTheory",
+      "NightShift",
+      "Maverick",
+      "SeatSeven",
+      "FoldEquity",
+      "StackFox",
+      "BlindSteal",
+      "TurnPilot",
+      "RangeRider",
+      "TheLimp",
+    ];
+    this.secondaryTemplates = Array.from({ length: 12 }, (_, index) => ({
+      ...selected,
+      id: `${selected.id}-secondary-${index + 1}`,
+      variables: {
+        ...selected.variables,
+        ...options.profileOverrides,
+      },
+    }));
+    this.secondaryNames = [
+      "OakStreet",
+      "StackTheory",
+      "ButtonBoss",
+      "CBetKid",
+      "ShowdownSam",
+      "PotPressure",
+      "DeepStack",
+      "RiverRat",
+      "AceHunter",
+      "FlopDoctor",
+      "RangeFinder",
+      "TableTalk",
+    ];
+    this.table = this.createTable();
+    this.secondaryTable = this.createTable();
+  }
+
+  private createTable() {
+    const blinds = this.currentBlinds();
+    const table = new Table(blinds, 12);
+    for (let seat = 0; seat < 12; seat += 1) {
+      table.sitDown(seat, this.startingStack);
+    }
+    return table;
+  }
+
+  private currentBlinds(): BlindLevel {
+    return BLIND_LEVELS[Math.min(this.level - 1, BLIND_LEVELS.length - 1)];
+  }
+
+  start(now = Date.now()) {
+    this.status = "running";
+    this.levelEndsAt = now + this.levelMilliseconds;
+    this.startNextHand(now);
+    this.runBotsUntilHero();
+  }
+
+  act(action: TournamentAction, amount?: number, now = Date.now()) {
+    if (this.status !== "running" || !this.table.isHandInProgress()) {
+      throw new Error("No active hand is available.");
+    }
+    if (this.table.playerToAct() !== this.heroSeat) {
+      throw new Error("It is not the hero's turn.");
+    }
+
+    const legal = this.legalActions();
+    const requested = legal.find(
+      (candidate: TournamentSnapshot["legalActions"][number]) => candidate.type === action,
+    );
+    if (!requested) throw new Error(`${action} is not currently legal.`);
+    const actionAmount =
+      requested.minAmount === undefined
+        ? undefined
+        : Math.min(
+            requested.maxAmount ?? requested.minAmount,
+            Math.max(requested.minAmount, amount ?? requested.minAmount),
+          );
+
+    this.table.actionTaken(action, actionAmount);
+    this.lastAction = `You ${action}${actionAmount === undefined ? "" : ` ${actionAmount}`}`;
+    this.advanceUntilHero(now);
+  }
+
+  nextHand(now = Date.now()) {
+    if (!this.handComplete) throw new Error("Finish the current hand first.");
+    this.startNextHand(now);
+    this.runBotsUntilHero();
+  }
+
+  snapshot(now = Date.now()): TournamentSnapshot {
+    this.advanceClock(now);
+    const seats = this.table.seats() as Array<{
+      totalChips: number;
+      stack: number;
+      betSize: number;
+    } | null>;
+    const holeCards = this.table.isHandInProgress() ? this.table.holeCards() : [];
+    const currentPlayer = this.table.isHandInProgress() && this.table.isBettingRoundInProgress()
+      ? this.table.playerToAct()
+      : null;
+    const blinds = this.currentBlinds();
+    const activeHeroTable = seats.filter((seat) => seat !== null && seat.totalChips > 0).length;
+    const secondaryPlayers = this.secondaryActiveSeats().length;
+    const remainingPlayers = activeHeroTable + secondaryPlayers;
+    const collectedPot = this.table.isHandInProgress()
+      ? this.table.pots().reduce(
+          (total: number, pot: { size: number; eligiblePlayers: number[] }) =>
+            total + pot.size,
+          0,
+        )
+      : 0;
+    const currentContributions = seats.reduce(
+      (total, seat) => total + (seat ? seat.totalChips - seat.stack : 0),
+      0,
+    );
+    const livePot = collectedPot + currentContributions;
+    const primaryChips = this.table.isHandInProgress()
+      ? seats.reduce((total, seat) => total + (seat?.totalChips ?? 0), 0) + collectedPot
+      : seats.reduce((total, seat) => total + (seat?.totalChips ?? 0), 0);
+    const chipsInPlay = primaryChips
+      + (this.secondaryTable?.seats() ?? []).reduce(
+        (total: number, seat: { totalChips: number } | null) => total + (seat?.totalChips ?? 0),
+        0,
+      );
+
+    if (remainingPlayers <= 1 && !this.table.isHandInProgress()) this.status = "complete";
+
+    const players: TournamentPlayer[] = seats.map((seat, seatIndex) => ({
+      seat: seatIndex,
+      name: this.playerNames[seatIndex],
+      isHero: seatIndex === this.heroSeat,
+      templateId: seatIndex === this.heroSeat ? undefined : this.templates[seatIndex]?.id,
+      stack: seat?.stack ?? 0,
+      contribution: seat ? seat.totalChips - seat.stack : 0,
+      active: seat !== null && seat.totalChips > 0,
+      eliminated: seat === null || seat.totalChips === 0,
+      cards:
+        seatIndex === this.heroSeat || this.handComplete
+          ? (holeCards[seatIndex] ?? []).map(cardToPublic)
+          : null,
+    }));
+
+    return {
+      id: this.id,
+      status: this.status,
+      fieldSize: 24,
+      remainingPlayers,
+      chipsInPlay,
+      tableId: this.mergedIntoFinalTable ? "final-table" : "table-a",
+      secondaryTablePlayers: secondaryPlayers,
+      heroSeat: this.heroSeat,
+      handNumber: this.handNumber,
+      level: this.level,
+      levelSecondsRemaining: Math.max(0, Math.ceil((this.levelEndsAt - now) / 1_000)),
+      smallBlind: blinds.smallBlind,
+      bigBlind: blinds.bigBlind,
+      ante: blinds.ante,
+      board: this.table.isHandInProgress()
+        ? this.table.communityCards().map(cardToPublic)
+        : [],
+      pot: livePot,
+      players,
+      currentPlayerSeat: currentPlayer,
+      awaitingHero: currentPlayer === this.heroSeat && !this.handComplete,
+      legalActions: currentPlayer === this.heroSeat ? this.legalActions() : [],
+      lastAction: this.lastAction,
+      handComplete: this.handComplete,
+    };
+  }
+
+  private legalActions() {
+    if (!this.table.isHandInProgress() || !this.table.isBettingRoundInProgress()) return [];
+    const legal = this.table.legalActions();
+    return legal.actions.map((type: TournamentAction) => ({
+      type: type as TournamentAction,
+      minAmount: legal.chipRange?.min,
+      maxAmount: legal.chipRange?.max,
+    }));
+  }
+
+  private advanceUntilHero(now = Date.now()) {
+    this.advanceClock(now);
+    this.resolveRoundBoundaries();
+    this.runBotsUntilHero();
+  }
+
+  private runBotsUntilHero() {
+    if (!this.table.isHandInProgress() || this.handComplete) return;
+    let safety = 0;
+    while (
+      this.table.isHandInProgress() &&
+      !this.handComplete &&
+      safety < 500
+    ) {
+      safety += 1;
+      this.resolveRoundBoundaries();
+      if (!this.table.isHandInProgress() || this.handComplete) break;
+      if (!this.table.isBettingRoundInProgress()) continue;
+      const seat = this.table.playerToAct();
+      if (seat === this.heroSeat) break;
+      this.takeBotAction(this.table, seat, this.playerNames, this.templates, true);
+    }
+  }
+
+  private takeBotAction(
+    table: InstanceType<typeof Table>,
+    seat: number,
+    names: string[],
+    templates: Array<BotTemplate | null>,
+    announce: boolean,
+  ) {
+    const legal = table.legalActions();
+    const template = templates[seat] ?? defaultBotTemplate;
+    let action: TournamentAction;
+    const roll = this.random() * 100;
+
+    if (legal.actions.includes("check")) {
+      action = roll < template.variables.aggression ? "bet" : "check";
+      if (action === "bet" && !legal.actions.includes("bet")) action = "check";
+    } else if (legal.actions.includes("call")) {
+      if (roll < template.variables.foldToThreeBet) action = "fold";
+      else if (roll < template.variables.callingStation + template.variables.foldToThreeBet) action = "call";
+      else action = legal.actions.includes("raise") ? "raise" : "call";
+    } else {
+      action = legal.actions[0] as TournamentAction;
+    }
+
+    const range = legal.chipRange;
+    let amount: number | undefined;
+    if (action === "bet" || action === "raise") {
+      const span = (range?.max ?? range?.min ?? 0) - (range?.min ?? 0);
+      const pressure = 0.15 + this.random() * 0.25;
+      amount = range ? Math.round(range.min + span * pressure) : undefined;
+    }
+    table.actionTaken(action, amount);
+    if (announce) {
+      this.lastAction = `${names[seat]} ${action}${amount === undefined ? "" : ` ${amount}`}`;
+    }
+  }
+
+  private resolveRoundBoundaries() {
+    if (!this.table.isHandInProgress() || this.handComplete) return;
+    if (this.table.isBettingRoundInProgress()) return;
+    if (this.table.areBettingRoundsCompleted()) {
+      const potsBeforeShowdown = this.table.pots().map((pot) => ({
+        size: pot.size,
+        eligiblePlayers: [...pot.eligiblePlayers],
+      }));
+      this.table.showdown();
+      this.table = this.reconcileShowdown(
+        this.table,
+        this.primaryHandStartChips,
+        potsBeforeShowdown,
+      );
+      this.handComplete = true;
+      this.lastAction = "Showdown complete";
+      this.simulateSecondaryTableHand();
+      return;
+    }
+    this.table.endBettingRound();
+  }
+
+  private startNextHand(now: number) {
+    this.advanceClock(now);
+    this.removeBustedSeats(this.table);
+    if (this.secondaryTable) this.removeBustedSeats(this.secondaryTable);
+    this.mergeIntoFinalTableIfNeeded();
+
+    const remaining = this.activeSeats().length + this.secondaryActiveSeats().length;
+    if (remaining <= 1) {
+      this.status = "complete";
+      this.handComplete = true;
+      return;
+    }
+
+    const activeSeats = this.activeSeats();
+    this.handNumber += 1;
+    this.handComplete = false;
+
+    if (activeSeats.length >= 2) {
+      this.button = (this.button + 1) % 12;
+      while (!activeSeats.includes(this.button)) this.button = (this.button + 1) % 12;
+      this.lastAction = `Hand ${this.handNumber} started`;
+      this.table.setForcedBets(this.currentBlinds());
+      this.primaryHandStartChips = this.table
+        .seats()
+        .reduce((total, seat) => total + (seat?.totalChips ?? 0), 0);
+      this.table.startHand(this.button);
+      return;
+    }
+
+    this.handComplete = true;
+    this.lastAction = `Table A waiting while ${remaining} players remain`;
+    this.simulateSecondaryTableHand();
+  }
+
+  private simulateSecondaryTableHand() {
+    const table = this.secondaryTable;
+    if (!table || this.mergedIntoFinalTable) return;
+    const activeSeats = this.activeSeatsFor(table);
+    if (activeSeats.length < 2) return;
+    const chipsBefore = (table.seats() as Array<{ totalChips: number } | null>)
+      .reduce((total, seat) => total + (seat?.totalChips ?? 0), 0);
+    const potsBeforeShowdown: Array<{ size: number; eligiblePlayers: number[] }> = [];
+
+    this.secondaryButton = (this.secondaryButton + 1) % 12;
+    while (!activeSeats.includes(this.secondaryButton)) this.secondaryButton = (this.secondaryButton + 1) % 12;
+    table.setForcedBets(this.currentBlinds());
+    table.startHand(this.secondaryButton);
+
+    let safety = 0;
+    while (table.isHandInProgress() && safety < 500) {
+      safety += 1;
+      if (table.isBettingRoundInProgress()) {
+        this.takeBotAction(
+          table,
+          table.playerToAct(),
+          this.secondaryNames,
+          this.secondaryTemplates,
+          false,
+        );
+      } else if (table.areBettingRoundsCompleted()) {
+        potsBeforeShowdown.splice(0, potsBeforeShowdown.length, ...table.pots().map((pot) => ({ size: pot.size, eligiblePlayers: [...pot.eligiblePlayers] })));
+        table.showdown();
+      } else {
+        table.endBettingRound();
+      }
+    }
+
+    this.secondaryTable = this.reconcileShowdown(table, chipsBefore, potsBeforeShowdown);
+    this.removeBustedSeats(this.secondaryTable);
+    this.mergeIntoFinalTableIfNeeded();
+  }
+
+  private mergeIntoFinalTableIfNeeded() {
+    if (this.mergedIntoFinalTable || !this.secondaryTable) return;
+    const primary = this.activeRecords(this.table, this.playerNames, this.templates);
+    const secondary = this.activeRecords(
+      this.secondaryTable,
+      this.secondaryNames,
+      this.secondaryTemplates,
+    );
+    const combined = [...primary, ...secondary];
+    if (combined.length > 12) return;
+    const chipsBefore = primary.reduce((total, record) => total + record.stack, 0)
+      + secondary.reduce((total, record) => total + record.stack, 0);
+
+    const finalTable = new Table(this.currentBlinds(), 12);
+    const ordered = combined.sort((left, right) => {
+      if (left.isHero !== right.isHero) return left.isHero ? -1 : 1;
+      return right.stack - left.stack;
+    });
+    this.playerNames = [];
+    this.templates = [];
+    ordered.forEach((record, seat) => {
+      finalTable.sitDown(seat, record.stack);
+      this.playerNames[seat] = record.name;
+      this.templates[seat] = record.isHero ? null : record.template;
+      if (record.isHero) this.heroSeat = seat;
+    });
+    if (!ordered.some((record) => record.isHero)) this.heroSeat = -1;
+    const chipsAfter = (finalTable.seats() as Array<{ totalChips: number } | null>)
+      .reduce((total, seat) => total + (seat?.totalChips ?? 0), 0);
+    if (chipsAfter !== chipsBefore) {
+      throw new Error(`Final-table merge lost chips: ${chipsBefore} -> ${chipsAfter}`);
+    }
+
+    this.table = finalTable;
+    this.secondaryTable = null;
+    this.mergedIntoFinalTable = true;
+    this.secondaryNames = [];
+    this.secondaryTemplates = [];
+    this.button = 0;
+    this.lastAction = `Final table formed with ${ordered.length} players`;
+  }
+
+  private reconcileShowdown(
+    table: InstanceType<typeof Table>,
+    expectedChips: number,
+    potsBeforeShowdown: Array<{ size: number; eligiblePlayers: number[] }>,
+  ) {
+    const correctedStacks = (table.seats() as Array<{ totalChips: number } | null>)
+      .map((seat) => seat?.totalChips ?? 0);
+    const actualChips = correctedStacks.reduce((total, stack) => total + stack, 0);
+    const missing = expectedChips - actualChips;
+    if (missing < 0) {
+      throw new Error(`Showdown created chips: ${actualChips} > ${expectedChips}`);
+    }
+
+    if (missing > 0) {
+      const winnerGroups = table.winners();
+      const recipients: Array<{ seat: number; weight: number }> = [];
+      potsBeforeShowdown.forEach((pot, potIndex) => {
+        const solvedWinners = winnerGroups[potIndex]?.map((winner) => winner[0]) ?? [];
+        const winners = solvedWinners.length > 0
+          ? solvedWinners
+          : pot.eligiblePlayers.slice(0, 1);
+        for (const seat of winners) {
+          recipients.push({ seat, weight: pot.size / Math.max(1, winners.length) });
+        }
+      });
+
+      const totalWeight = recipients.reduce((total, recipient) => total + recipient.weight, 0);
+      const fallbackSeat = correctedStacks.findIndex((stack) => stack > 0);
+      if (recipients.length === 0 || totalWeight === 0) {
+        if (fallbackSeat < 0) throw new Error("No recipient exists for missing showdown chips.");
+        correctedStacks[fallbackSeat] += missing;
+      } else {
+        let distributed = 0;
+        recipients.forEach((recipient, index) => {
+          const share = index === recipients.length - 1
+            ? missing - distributed
+            : Math.floor((missing * recipient.weight) / totalWeight);
+          correctedStacks[recipient.seat] += share;
+          distributed += share;
+        });
+      }
+    }
+
+    const rebuilt = new Table(table.forcedBets(), table.numSeats());
+    correctedStacks.forEach((stack, seat) => {
+      if (stack > 0) rebuilt.sitDown(seat, stack);
+    });
+    const rebuiltChips = (rebuilt.seats() as Array<{ totalChips: number } | null>)
+      .reduce((total, seat) => total + (seat?.totalChips ?? 0), 0);
+    if (rebuiltChips !== expectedChips) {
+      throw new Error(`Showdown reconciliation failed: ${rebuiltChips} != ${expectedChips}`);
+    }
+    return rebuilt;
+  }
+
+  private activeRecords(
+    table: InstanceType<typeof Table>,
+    names: string[],
+    templates: Array<BotTemplate | null>,
+  ) {
+    return (table.seats() as Array<{ totalChips: number } | null>)
+      .map((seat, index) => ({
+        name: names[index] ?? `Bot ${index + 1}`,
+        stack: seat?.totalChips ?? 0,
+        template: templates[index] ?? defaultBotTemplate,
+        isHero: table === this.table && index === this.heroSeat,
+      }))
+      .filter((record) => record.stack > 0);
+  }
+
+  private removeBustedSeats(table: InstanceType<typeof Table>) {
+    if (table.isHandInProgress()) return;
+    (table.seats() as Array<{ totalChips: number } | null>).forEach((seat, index) => {
+      if (seat !== null && seat.totalChips === 0) table.standUp(index);
+    });
+  }
+
+  private advanceClock(now: number) {
+    if (this.table.isHandInProgress() && !this.handComplete) return;
+    while (now >= this.levelEndsAt && this.level < BLIND_LEVELS.length) {
+      this.level += 1;
+      this.levelEndsAt += this.levelMilliseconds;
+    }
+  }
+
+  private activeSeats() {
+    return this.activeSeatsFor(this.table);
+  }
+
+  private secondaryActiveSeats() {
+    return this.secondaryTable ? this.activeSeatsFor(this.secondaryTable) : [];
+  }
+
+  private activeSeatsFor(table: InstanceType<typeof Table>) {
+    return (table.seats() as Array<{ totalChips: number } | null>)
+      .map((seat, index) => (seat !== null && seat.totalChips > 0 ? index : -1))
+      .filter((seat: number) => seat >= 0);
+  }
+
+  private heroStack() {
+    if (this.heroSeat < 0) return 0;
+    return this.table.seats()[this.heroSeat]?.totalChips ?? 0;
+  }
+}

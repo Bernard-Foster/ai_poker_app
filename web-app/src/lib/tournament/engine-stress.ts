@@ -27,6 +27,10 @@ for (const seed of [1, 7, 42, 99, 2026]) {
 
     assert(snapshot.remainingPlayers >= 1 && snapshot.remainingPlayers <= 24, `${seed}: remaining players out of range`);
     assert(snapshot.players.length === 12, `${seed}: hero table seat count changed`);
+    const visibleBotTypes = new Set(snapshot.players.filter((player) => !player.isHero && player.botType).map((player) => player.botType));
+    if (snapshot.handNumber === 1) {
+      assert(visibleBotTypes.size >= 4, `${seed}: hero table did not contain a mixed bot field`);
+    }
     assert(snapshot.pot >= 0, `${seed}: negative pot`);
     assert(!hero || hero.stack >= 0, `${seed}: negative hero stack`);
     assert(snapshot.players.every((player) => player.stack >= 0), `${seed}: negative player stack`);

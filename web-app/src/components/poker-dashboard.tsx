@@ -468,6 +468,8 @@ function TournamentView() {
   });
   const [run, setRun] = useState<TournamentSnapshot | null>(null);
   const [tournamentBusy, setTournamentBusy] = useState(false);
+  const [tournamentError, setTournamentError] = useState<string | null>(null);
+  const liveTableRef = useRef<HTMLElement>(null);
   const selectedTemplate = botTemplates.find((template) => template.id === selectedTemplateId) ?? defaultBotTemplate;
   const setVariable = (key: keyof typeof variables, value: number) => setVariables((current) => ({ ...current, [key]: value }));
   const selectTemplate = (templateId: string) => {
@@ -483,6 +485,7 @@ function TournamentView() {
   };
   const startTournament = async () => {
     setTournamentBusy(true);
+    setTournamentError(null);
     try {
       const response = await fetch("/api/tournament", {
         method: "POST",
@@ -503,6 +506,8 @@ function TournamentView() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.message ?? body.error);
       setRun(body.tournament as TournamentSnapshot);
+    } catch (error) {
+      setTournamentError(error instanceof Error ? error.message : "Tournament failed to start.");
     } finally {
       setTournamentBusy(false);
     }
@@ -548,6 +553,11 @@ function TournamentView() {
   const tournamentId = run?.id;
   const tournamentStatus = run?.status;
   useEffect(() => {
+    if (!tournamentId) return;
+    liveTableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    liveTableRef.current?.focus({ preventScroll: true });
+  }, [tournamentId]);
+  useEffect(() => {
     if (!tournamentId || tournamentStatus === "complete") return;
     const timer = window.setInterval(async () => {
       const response = await fetch(`/api/tournament?tournamentId=${tournamentId}`, {
@@ -567,7 +577,14 @@ function TournamentView() {
         <div><span className="eyebrow">Bot tournament lab</span><h2>Build a field that attacks your leak</h2></div>
         <button className="primary-button" type="button" disabled={tournamentBusy} onClick={() => void startTournament()}><Play size={16} />{tournamentBusy ? "Starting" : run ? "Restart tournament" : "Start tournament"}</button>
       </div>
-      <section className="bot-level-panel">
+      {tournamentError && <div className="field-error tournament-error">{tournamentError}</div>}
+      {run ? (
+        <section className="tournament-running-summary">
+          <span className="eyebrow">Tournament running</span>
+          <strong>{run.remainingPlayers}/24 players · Level {run.level}</strong>
+          <button className="secondary-button" type="button" onClick={() => liveTableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>Jump to table</button>
+        </section>
+      ) : <section className="bot-level-panel">
         <div className="panel-heading"><strong>Bot level</strong><span>Choose the field personality</span></div>
         <div className="bot-levels">
           {botTemplates.map((template) => (
@@ -585,8 +602,8 @@ function TournamentView() {
           ))}
         </div>
         <p className="bot-level-description"><strong>{selectedTemplate.name}:</strong> {selectedTemplate.description}</p>
-      </section>
-      <div className="lab-grid">
+      </section>}
+      <div className={`lab-grid ${run ? "lab-grid--running" : ""}`}>
         <section className="lab-panel">
           <div className="panel-heading"><strong>Field</strong><span>24 players · 2 tables</span></div>
           <div className="setting-row"><span>Hero table</span><strong>12 seats</strong></div>
@@ -606,7 +623,7 @@ function TournamentView() {
           <div className="variable-grid">{(Object.entries(variables) as [keyof typeof variables, number][]).map(([label, value]) => <Variable key={label} label={label} value={value} onChange={(next) => setVariable(label, next)} />)}</div>
         </section>
         {run && (
-          <section className="live-tournament lab-panel lab-panel--wide">
+          <section ref={liveTableRef} tabIndex={-1} className="live-tournament lab-panel lab-panel--wide">
             <div className="live-tournament-header">
               <div><span className="eyebrow">Live tournament · {run.tableId === "final-table" ? "Final table" : "Two-table stage"}</span><h3>Hand {run.handNumber} · {run.remainingPlayers}/24 remaining</h3><p>Level {run.level} · {run.smallBlind}/{run.bigBlind} + {run.ante} ante · {Math.floor(run.levelSecondsRemaining / 60)}:{String(run.levelSecondsRemaining % 60).padStart(2, "0")}</p></div>
               <div className="live-pot"><span>Pot</span><strong>{run.pot}</strong></div>
@@ -616,9 +633,10 @@ function TournamentView() {
             <div className="live-players">
               {run.players.map((player) => (
                 <div className={`live-player ${player.isHero ? "live-player--hero" : ""} ${player.eliminated ? "live-player--out" : ""}`} key={player.seat}>
-                  <span>{player.isHero ? "You" : player.name}</span>
+                  <div className="live-player-heading"><span>{player.isHero ? "You" : player.name}</span>{run.buttonSeat === player.seat && <span className="dealer-button" title="Dealer button" aria-label="Dealer button">D</span>}</div>
                   <strong>{player.stack}</strong>
                   <small>{player.contribution ? `Bet ${player.contribution}` : player.eliminated ? "Out" : `Seat ${player.seat + 1}`}</small>
+                  {!player.isHero && player.botType && <span className="live-player-type">{player.botType}</span>}
                   {player.cards && <div className="mini-hole-cards">{player.cards.map((card) => <span key={`${card.rank}${card.suit}`}>{card.rank}{card.suit.toUpperCase()}</span>)}</div>}
                 </div>
               ))}

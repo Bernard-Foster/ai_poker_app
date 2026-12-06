@@ -1057,6 +1057,35 @@ a:focus-visible {
   font-size: 10px;
 }
 
+.tournament-error {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #e5b8af;
+  border-radius: 5px;
+  background: #fff3f0;
+}
+
+.tournament-running-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 15px;
+  padding: 14px 16px;
+  border: 1px solid #b8d7c9;
+  border-radius: 7px;
+  background: #edf7f1;
+}
+
+.tournament-running-summary strong {
+  flex: 1;
+  font-size: 12px;
+}
+
+.lab-grid--running > :not(.live-tournament) {
+  display: none;
+}
+
 .bot-level-panel {
   margin-bottom: 15px;
   padding: 16px;
@@ -1265,12 +1294,33 @@ a:focus-visible {
   opacity: 0.45;
 }
 
-.live-player > span {
+.live-player-heading {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-player-heading > span:first-child {
   overflow: hidden;
   font-size: 11px;
   font-weight: 800;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dealer-button {
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #fff;
+  border: 1px solid var(--ink);
+  color: var(--ink);
+  font-size: 9px;
+  font-weight: 900;
 }
 
 .live-player > strong {
@@ -1281,6 +1331,17 @@ a:focus-visible {
   grid-column: 1 / -1;
   color: var(--muted);
   font-size: 9px;
+}
+
+.live-player-type {
+  grid-column: 1 / -1;
+  width: fit-content;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: #edf3ef;
+  color: var(--green-dark);
+  font-size: 8px;
+  font-weight: 800;
 }
 
 .mini-hole-cards {

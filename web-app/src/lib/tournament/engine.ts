@@ -4,6 +4,10 @@ import {
   defaultBotTemplate,
   type BotTemplate,
 } from "@/lib/bots/templates";
+import {
+  chooseBotDecision,
+  type BotLegalAction,
+} from "@/lib/bots/policy";
 
 export type TournamentAction = "fold" | "check" | "call" | "bet" | "raise";
 
@@ -23,6 +27,8 @@ export type TournamentPlayer = {
   name: string;
   isHero: boolean;
   templateId?: string;
+  botType?: string;
+  botSkill?: BotTemplate["skill"];
   stack: number;
   contribution: number;
   active: boolean;
@@ -39,6 +45,7 @@ export type TournamentSnapshot = {
   tableId: string;
   secondaryTablePlayers: number;
   heroSeat: number;
+  buttonSeat: number;
   handNumber: number;
   level: number;
   levelSecondsRemaining: number;
@@ -130,17 +137,8 @@ export class TournamentEngine {
     const selected =
       botTemplates.find((template) => template.id === options.templateId) ??
       defaultBotTemplate;
-    this.templates = [
-      null,
-      ...Array.from({ length: 11 }, (_, index) => ({
-        ...selected,
-        id: `${selected.id}-${index + 1}`,
-        variables: {
-          ...selected.variables,
-          ...options.profileOverrides,
-        },
-      })),
-    ];
+    const fieldTemplates = this.createMixedFieldTemplates(selected, options.profileOverrides);
+    this.templates = [null, ...fieldTemplates.slice(0, 11)];
     this.playerNames = [
       "You",
       "RiverRose",
@@ -155,14 +153,7 @@ export class TournamentEngine {
       "RangeRider",
       "TheLimp",
     ];
-    this.secondaryTemplates = Array.from({ length: 12 }, (_, index) => ({
-      ...selected,
-      id: `${selected.id}-secondary-${index + 1}`,
-      variables: {
-        ...selected.variables,
-        ...options.profileOverrides,
-      },
-    }));
+    this.secondaryTemplates = fieldTemplates.slice(11, 23);
     this.secondaryNames = [
       "OakStreet",
       "StackTheory",
@@ -188,6 +179,34 @@ export class TournamentEngine {
       table.sitDown(seat, this.startingStack);
     }
     return table;
+  }
+
+  private createMixedFieldTemplates(
+    selected: BotTemplate,
+    overrides?: Partial<BotTemplate["variables"]>,
+  ): BotTemplate[] {
+    const sequence = [
+      "nit",
+      "tight-passive",
+      "calling-station",
+      "loose-passive",
+      "loose-aggressive",
+      "loose-dunce",
+    ];
+    const weightedSequence = [selected.id, selected.id, ...sequence];
+
+    return Array.from({ length: 23 }, (_, index) => {
+      const sourceId = weightedSequence[index % weightedSequence.length];
+      const source = botTemplates.find((template) => template.id === sourceId) ?? selected;
+      return {
+        ...source,
+        id: `${source.id}-${index + 1}`,
+        variables: {
+          ...source.variables,
+          ...(source.id === selected.id ? overrides : {}),
+        },
+      };
+    });
   }
 
   private currentBlinds(): BlindLevel {
@@ -259,9 +278,14 @@ export class TournamentEngine {
       (total, seat) => total + (seat ? seat.totalChips - seat.stack : 0),
       0,
     );
-    const livePot = collectedPot + currentContributions;
+    const visibleCommitted = collectedPot + currentContributions;
+    const availableStacks = seats.reduce((total, seat) => total + (seat?.stack ?? 0), 0);
+    const hiddenCommitment = this.table.isHandInProgress()
+      ? Math.max(0, this.primaryHandStartChips - availableStacks - visibleCommitted)
+      : 0;
+    const livePot = visibleCommitted + hiddenCommitment;
     const primaryChips = this.table.isHandInProgress()
-      ? seats.reduce((total, seat) => total + (seat?.totalChips ?? 0), 0) + collectedPot
+      ? availableStacks + livePot
       : seats.reduce((total, seat) => total + (seat?.totalChips ?? 0), 0);
     const chipsInPlay = primaryChips
       + (this.secondaryTable?.seats() ?? []).reduce(
@@ -276,6 +300,8 @@ export class TournamentEngine {
       name: this.playerNames[seatIndex],
       isHero: seatIndex === this.heroSeat,
       templateId: seatIndex === this.heroSeat ? undefined : this.templates[seatIndex]?.id,
+      botType: seatIndex === this.heroSeat ? undefined : this.templates[seatIndex]?.name,
+      botSkill: seatIndex === this.heroSeat ? undefined : this.templates[seatIndex]?.skill,
       stack: seat?.stack ?? 0,
       contribution: seat ? seat.totalChips - seat.stack : 0,
       active: seat !== null && seat.totalChips > 0,
@@ -295,6 +321,7 @@ export class TournamentEngine {
       tableId: this.mergedIntoFinalTable ? "final-table" : "table-a",
       secondaryTablePlayers: secondaryPlayers,
       heroSeat: this.heroSeat,
+      buttonSeat: this.table.isHandInProgress() ? this.table.button() : this.button,
       handNumber: this.handNumber,
       level: this.level,
       levelSecondsRemaining: Math.max(0, Math.ceil((this.levelEndsAt - now) / 1_000)),
@@ -357,30 +384,39 @@ export class TournamentEngine {
   ) {
     const legal = table.legalActions();
     const template = templates[seat] ?? defaultBotTemplate;
-    let action: TournamentAction;
-    const roll = this.random() * 100;
+    const seatState = table.seats()[seat];
+    const holeCards = table.holeCards()[seat] ?? [];
+    const board = table.communityCards();
+    const amountToCall = seatState
+      ? Math.max(0, legal.chipRange?.min ?? 0)
+      : 0;
+    const collectedPot = table.pots().reduce((total, pot) => total + pot.size, 0);
+    const currentBets = table.seats().reduce(
+      (total, player) => total + (player?.betSize ?? 0),
+      0,
+    );
+    const decision = chooseBotDecision(
+      {
+        template,
+        holeCards: holeCards.map(cardToPublic),
+        board: board.map(cardToPublic),
+        street: table.roundOfBetting(),
+        seat,
+        buttonSeat: table.button(),
+        activePlayers: table.numActivePlayers(),
+        stack: seatState?.stack ?? 0,
+        potBeforeAction: collectedPot + currentBets,
+        amountToCall,
+        legalActions: legal.actions as BotLegalAction[],
+        minimumBet: legal.chipRange?.min ?? table.forcedBets().bigBlind,
+        maximumBet: legal.chipRange?.max ?? seatState?.stack ?? 0,
+      },
+      this.random,
+    );
 
-    if (legal.actions.includes("check")) {
-      action = roll < template.variables.aggression ? "bet" : "check";
-      if (action === "bet" && !legal.actions.includes("bet")) action = "check";
-    } else if (legal.actions.includes("call")) {
-      if (roll < template.variables.foldToThreeBet) action = "fold";
-      else if (roll < template.variables.callingStation + template.variables.foldToThreeBet) action = "call";
-      else action = legal.actions.includes("raise") ? "raise" : "call";
-    } else {
-      action = legal.actions[0] as TournamentAction;
-    }
-
-    const range = legal.chipRange;
-    let amount: number | undefined;
-    if (action === "bet" || action === "raise") {
-      const span = (range?.max ?? range?.min ?? 0) - (range?.min ?? 0);
-      const pressure = 0.15 + this.random() * 0.25;
-      amount = range ? Math.round(range.min + span * pressure) : undefined;
-    }
-    table.actionTaken(action, amount);
+    table.actionTaken(decision.action, decision.amount);
     if (announce) {
-      this.lastAction = `${names[seat]} ${action}${amount === undefined ? "" : ` ${amount}`}`;
+      this.lastAction = `${names[seat]} ${decision.action}${decision.amount === undefined ? "" : ` ${decision.amount}`} (${template.shortName})`;
     }
   }
 

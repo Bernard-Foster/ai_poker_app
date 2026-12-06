@@ -757,10 +757,24 @@ a:focus-visible {
   font-weight: 700;
 }
 
-.coach-panel > p:not(.coach-lede) {
+.coach-panel > p:not(.coach-lede),
+.coach-expanded p {
   color: #536963;
   font-size: 12px;
   line-height: 1.55;
+}
+
+.coach-ai-response {
+  white-space: pre-wrap;
+}
+
+.coach-status {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.coach-error {
+  color: #9b3f32;
 }
 
 .coach-metric {

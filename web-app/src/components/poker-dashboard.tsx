@@ -235,6 +235,7 @@ function ReviewWorkspace({
       prompt: "NightShift bets 1,100 into 2,450.",
       equity: 38.4,
       requiredEquity: 31,
+      callAmount: 1_100,
       bestAction: "Call 1,100",
     },
     {
@@ -247,6 +248,7 @@ function ReviewWorkspace({
       prompt: "LAG Sam c-bets 700 into a 1,150 pot.",
       equity: 71.2,
       requiredEquity: 27,
+      callAmount: 700,
       bestAction: "Raise 2,600",
     },
     {
@@ -259,15 +261,95 @@ function ReviewWorkspace({
       prompt: "PassivePat bets 900 into 2,100 on the turn.",
       equity: 34.8,
       requiredEquity: 30,
+      callAmount: 900,
       bestAction: "Call 900",
     },
   ] as const;
   const scenario = scenarios[scenarioIndex % scenarios.length];
   const [street, setStreet] = useState(3);
   const [coachExpanded, setCoachExpanded] = useState(false);
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [coachExplanation, setCoachExplanation] = useState("");
+  const [coachError, setCoachError] = useState("");
   const streets = ["Pre", "Flop", "Turn", "River"];
   const visibleBoardCount = [0, 3, 4, 5][street];
   const isCorrect = answer === scenario.bestAction;
+
+  const loadCoachExplanation = async () => {
+    setCoachExpanded(true);
+    if (coachLoading || coachExplanation) return;
+
+    setCoachLoading(true);
+    setCoachError("");
+    const equity = scenario.equity / 100;
+    const callEv = equity * 2_450 - (1 - equity) * scenario.callAmount;
+    const facts = {
+      street: streets[street],
+      heroCards: scenario.hero.map((card) => `${card.rank}${card.suit}`),
+      board: cards.slice(0, visibleBoardCount).map((card) => `${card.rank}${card.suit}`),
+      heroAction: answer ?? "No action selected",
+      recommendedAction: scenario.bestAction,
+      grade: answer ? (isCorrect ? "Good" : "Reconsider") : null,
+      confidence: {
+        level: scenario.equity - scenario.requiredEquity > 8 ? "high" : "medium",
+        reasons: ["Equity and threshold come from the review calculation."],
+      },
+      pot: 2_450,
+      amountToCall: scenario.callAmount,
+      effectiveStack: 7_200,
+      potOdds: (scenario.callAmount / (2_450 + scenario.callAmount)) * 100,
+      requiredEquity: scenario.requiredEquity,
+      heroEquity: scenario.equity,
+      equityAdvantage: scenario.equity - scenario.requiredEquity,
+      spr: 7_200 / 2_450,
+      actions: [
+        {
+          action: `Call ${scenario.callAmount}`,
+          estimatedEv: callEv,
+          evLoss: Math.max(0, -callEv),
+        },
+        {
+          action: "Fold",
+          estimatedEv: 0,
+          evLoss: Math.max(0, callEv),
+        },
+      ],
+      rangeSummary: {
+        base: "47-combo opponent range shown in the demo review.",
+        source: "RiverLab demo hand review",
+        isRangeSensitive: true,
+      },
+      keyFactors: [
+        `Hero equity exceeds required equity by ${(scenario.equity - scenario.requiredEquity).toFixed(1)} points.`,
+        "The recommendation depends on the displayed opponent range.",
+      ],
+    };
+
+    try {
+      const response = await fetch("/api/coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ facts }),
+      });
+      if (!response.ok || !response.body) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.message ?? "Coach explanation is unavailable.");
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        setCoachExplanation((current) => current + decoder.decode(value, { stream: true }));
+      }
+      setCoachExplanation((current) => current + decoder.decode());
+    } catch (error) {
+      setCoachError(error instanceof Error ? error.message : "Coach explanation failed.");
+    } finally {
+      setCoachLoading(false);
+    }
+  };
 
   return (
     <div className="dashboard-grid">
@@ -378,9 +460,19 @@ function ReviewWorkspace({
           </div>
           <p className="coach-lede">This is a defend, not a pump.</p>
           <p>{scenario.equity}% equity clears the required threshold by {(scenario.equity - scenario.requiredEquity).toFixed(1)} percentage points.</p>
-          {coachExpanded && <p>The recommendation assumes the villain range shown below. Tightening it materially can change which action is best.</p>}
+          {coachExpanded && (
+            <div className="coach-expanded">
+              <p>The recommendation assumes the villain range shown below. Tightening it materially can change which action is best.</p>
+              {coachLoading && <p className="coach-status">Coach is reading the verified facts...</p>}
+              {coachExplanation && <p className="coach-ai-response">{coachExplanation}</p>}
+              {coachError && <p className="coach-error">{coachError}</p>}
+            </div>
+          )}
           <div className="coach-metric"><span>Confidence</span><strong>{scenario.equity - scenario.requiredEquity > 8 ? "High" : "Medium"}</strong></div>
-          <button className="coach-link" type="button" onClick={() => setCoachExpanded((current) => !current)}>{coachExpanded ? "Hide details" : "Open full explanation"} <ChevronRight size={15} /></button>
+          <button className="coach-link" type="button" onClick={() => {
+            if (coachExpanded) setCoachExpanded(false);
+            else void loadCoachExplanation();
+          }} disabled={coachLoading}>{coachExpanded ? "Hide details" : "Open full explanation"} <ChevronRight size={15} /></button>
         </section>
 
         <section className="metric-row">

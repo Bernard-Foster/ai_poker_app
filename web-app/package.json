@@ -6,7 +6,8 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:reviews": "tsx src/lib/reviews/branch-smoke.ts"
   },
   "dependencies": {
     "lucide-react": "^1.88.0",

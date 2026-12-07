@@ -25,6 +25,14 @@ import { useEffect, useRef, useState } from "react";
 import { AdSlot } from "@/components/ad-slot";
 import { RangeMatrix } from "@/components/range-matrix";
 import { botTemplates, defaultBotTemplate } from "@/lib/bots/templates";
+import {
+  branchScore,
+  chooseBranchAction,
+  getBranchNode,
+  startBranchSession,
+} from "@/lib/reviews/branch-engine";
+import { visibleBoard } from "@/lib/reviews/practice";
+import { reviewTemplates } from "@/lib/reviews/templates";
 import type {
   TournamentAction,
   TournamentSnapshot,
@@ -45,14 +53,6 @@ const navItems: NavItem[] = [
   { id: "history", label: "History", icon: History },
   { id: "ranges", label: "Ranges", icon: Layers3 },
 ];
-
-const cards = [
-  { rank: "A", suit: "♠", red: false },
-  { rank: "Q", suit: "♠", red: false },
-  { rank: "J", suit: "♣", red: false },
-  { rank: "9", suit: "♥", red: true },
-  { rank: "3", suit: "♦", red: true },
-] as const;
 
 export function PokerDashboard() {
   const [view, setView] = useState<View>("review");
@@ -224,56 +224,84 @@ function ReviewWorkspace({
   scenarioIndex: number;
   importedFile: { name: string; hands: number } | null;
 }) {
-  const scenarios = [
-    {
-      title: "River bluff catch",
-      table: "ClubWPT · 9-max · 15/30 blinds",
-      hero: [
-        { rank: "J", suit: "♣", red: false },
-        { rank: "Q", suit: "♠", red: false },
-      ],
-      prompt: "NightShift bets 1,100 into 2,450.",
-      equity: 38.4,
-      requiredEquity: 31,
-      callAmount: 1_100,
-      bestAction: "Call 1,100",
-    },
-    {
-      title: "Flop value decision",
-      table: "Bot Field · 6-max · 25/50 blinds",
-      hero: [
-        { rank: "K", suit: "♥", red: true },
-        { rank: "K", suit: "♣", red: false },
-      ],
-      prompt: "LAG Sam c-bets 700 into a 1,150 pot.",
-      equity: 71.2,
-      requiredEquity: 27,
-      callAmount: 700,
-      bestAction: "Raise 2,600",
-    },
-    {
-      title: "Turn draw pressure",
-      table: "Casino notes · 8-max · 100/200 blinds",
-      hero: [
-        { rank: "8", suit: "♠", red: false },
-        { rank: "7", suit: "♠", red: false },
-      ],
-      prompt: "PassivePat bets 900 into 2,100 on the turn.",
-      equity: 34.8,
-      requiredEquity: 30,
-      callAmount: 900,
-      bestAction: "Call 900",
-    },
-  ] as const;
-  const scenario = scenarios[scenarioIndex % scenarios.length];
-  const [street, setStreet] = useState(3);
+  const scenario = reviewTemplates[scenarioIndex % reviewTemplates.length];
+  const streets = ["Preflop", "Flop", "Turn", "River"] as const;
+  const [street, setStreet] = useState(streets.indexOf(scenario.street));
+  const [practiceMode, setPracticeMode] = useState<"replay" | "branch">("replay");
+  const [branchSession, setBranchSession] = useState(() =>
+    scenario.branchGraph ? startBranchSession(scenario.branchGraph) : null,
+  );
   const [coachExpanded, setCoachExpanded] = useState(false);
   const [coachLoading, setCoachLoading] = useState(false);
   const [coachExplanation, setCoachExplanation] = useState("");
   const [coachError, setCoachError] = useState("");
-  const streets = ["Pre", "Flop", "Turn", "River"];
   const visibleBoardCount = [0, 3, 4, 5][street];
-  const isCorrect = answer === scenario.bestAction;
+  const currentDecision = scenario.decisions[streets[street]] ??
+    scenario.decisions[scenario.street];
+  const branchNode = scenario.branchGraph && branchSession &&
+    practiceMode === "branch" ?
+    getBranchNode(scenario.branchGraph, branchSession) : null;
+  const branchRecommendedAction = branchNode?.actions.find(
+    (action) => action.assessment === "recommended",
+  )?.label ?? "";
+  const activeDecision = branchNode ? {
+    street: branchNode.street,
+    pot: branchNode.pot,
+    amountToCall: branchNode.amountToCall,
+    prompt: branchNode.prompt,
+    heroEquity: branchNode.heroEquity,
+    requiredEquity: branchNode.requiredEquity,
+    actions: branchNode.actions.map((action) => action.label),
+    recommendedAction: branchRecommendedAction,
+    coach: {
+      lede: branchNode.coachNote.lede,
+      summary: branchNode.coachNote.concept,
+    },
+  } : currentDecision ? {
+    ...currentDecision,
+    street: streets[street],
+  } : null;
+  const activeBoard = branchNode ?
+    visibleBoard({ board: scenario.board }, branchNode) :
+    scenario.board.slice(0, visibleBoardCount);
+  const lastBranchStep = branchSession?.history.at(-1);
+  if (!activeDecision) return null;
+
+  const activeStreetIndex = streets.indexOf(activeDecision.street);
+  const isBranchComplete = practiceMode === "branch" &&
+    branchSession?.status !== "active";
+  const isCorrect = practiceMode === "branch" ?
+    lastBranchStep?.assessment === "recommended" :
+    answer === activeDecision.recommendedAction;
+
+  const selectMode = (mode: "replay" | "branch") => {
+    setPracticeMode(mode);
+    setCoachExpanded(false);
+    setCoachExplanation("");
+    setCoachError("");
+    onReset();
+    if (scenario.branchGraph) {
+      setBranchSession(startBranchSession(scenario.branchGraph));
+    }
+  };
+
+  const selectAction = (label: string) => {
+    if (practiceMode !== "branch" || !scenario.branchGraph ||
+      !branchSession || !branchNode) {
+      onAnswer(label);
+      return;
+    }
+    const action = branchNode.actions.find((candidate) => candidate.label === label);
+    if (!action) return;
+    setBranchSession(chooseBranchAction(
+      scenario.branchGraph,
+      branchSession,
+      action.id,
+    ));
+    setCoachExpanded(false);
+    setCoachExplanation("");
+    setCoachError("");
+  };
 
   const loadCoachExplanation = async () => {
     setCoachExpanded(true);
@@ -281,30 +309,34 @@ function ReviewWorkspace({
 
     setCoachLoading(true);
     setCoachError("");
-    const equity = scenario.equity / 100;
-    const callEv = equity * 2_450 - (1 - equity) * scenario.callAmount;
+    const equity = activeDecision.heroEquity / 100;
+    const callEv = equity * activeDecision.pot -
+      (1 - equity) * activeDecision.amountToCall;
     const facts = {
-      street: streets[street],
-      heroCards: scenario.hero.map((card) => `${card.rank}${card.suit}`),
-      board: cards.slice(0, visibleBoardCount).map((card) => `${card.rank}${card.suit}`),
-      heroAction: answer ?? "No action selected",
-      recommendedAction: scenario.bestAction,
+      street: activeDecision.street,
+      heroCards: scenario.heroCards.map((card) => `${card.rank}${card.suit}`),
+      board: activeBoard.map((card) => `${card.rank}${card.suit}`),
+      heroAction: lastBranchStep?.actionLabel ?? answer ?? "No action selected",
+      recommendedAction: activeDecision.recommendedAction,
       grade: answer ? (isCorrect ? "Good" : "Reconsider") : null,
       confidence: {
-        level: scenario.equity - scenario.requiredEquity > 8 ? "high" : "medium",
+        level: activeDecision.heroEquity - activeDecision.requiredEquity > 8 ?
+          "high" : "medium",
         reasons: ["Equity and threshold come from the review calculation."],
       },
-      pot: 2_450,
-      amountToCall: scenario.callAmount,
-      effectiveStack: 7_200,
-      potOdds: (scenario.callAmount / (2_450 + scenario.callAmount)) * 100,
-      requiredEquity: scenario.requiredEquity,
-      heroEquity: scenario.equity,
-      equityAdvantage: scenario.equity - scenario.requiredEquity,
-      spr: 7_200 / 2_450,
+      pot: activeDecision.pot,
+      amountToCall: activeDecision.amountToCall,
+      effectiveStack: scenario.effectiveStack,
+      potOdds: (activeDecision.amountToCall /
+        (activeDecision.pot + activeDecision.amountToCall)) * 100,
+      requiredEquity: activeDecision.requiredEquity,
+      heroEquity: activeDecision.heroEquity,
+      equityAdvantage: activeDecision.heroEquity -
+        activeDecision.requiredEquity,
+      spr: scenario.effectiveStack / Math.max(activeDecision.pot, 1),
       actions: [
         {
-          action: `Call ${scenario.callAmount}`,
+          action: activeDecision.recommendedAction,
           estimatedEv: callEv,
           evLoss: Math.max(0, -callEv),
         },
@@ -315,13 +347,13 @@ function ReviewWorkspace({
         },
       ],
       rangeSummary: {
-        base: "47-combo opponent range shown in the demo review.",
-        source: "RiverLab demo hand review",
-        isRangeSensitive: true,
+        base: scenario.range.summary,
+        source: scenario.range.source,
+        isRangeSensitive: scenario.range.isRangeSensitive,
       },
       keyFactors: [
-        `Hero equity exceeds required equity by ${(scenario.equity - scenario.requiredEquity).toFixed(1)} points.`,
-        "The recommendation depends on the displayed opponent range.",
+        `Hero equity exceeds required equity by ${(activeDecision.heroEquity - activeDecision.requiredEquity).toFixed(1)} points.`,
+        `Practice focus: ${scenario.practiceFocus}`,
       ],
     };
 
@@ -358,10 +390,33 @@ function ReviewWorkspace({
           <div>
             <span className="eyebrow">{importedFile ? "Imported review" : "Tonight's review"}</span>
             <h2>{scenario.title}</h2>
-            <p>{importedFile ? `${importedFile.name} · ${importedFile.hands} detected hands` : `${scenario.table} · Hand #${28884650 + scenarioIndex}`}</p>
+            <p>{importedFile ? `${importedFile.name} · ${importedFile.hands} detected hands` : `${scenario.tableLabel} · ${scenario.handLabel}`}</p>
+            <div className="review-brief">
+              <span>{scenario.topic}</span>
+              <span>{scenario.difficulty}</span>
+              <p><strong>Goal</strong>{scenario.goal}</p>
+            </div>
+          </div>
+          <div className="review-mode" aria-label="Review mode">
+            <button
+              className={practiceMode === "replay" ? "active" : ""}
+              type="button"
+              onClick={() => selectMode("replay")}
+            >Replay</button>
+            <button
+              className={practiceMode === "branch" ? "active" : ""}
+              type="button"
+              disabled={!scenario.branchGraph}
+              onClick={() => selectMode("branch")}
+            >What-if</button>
           </div>
           <button className="icon-button" type="button" aria-label="Reset hand" onClick={() => {
-            setStreet(3);
+            setStreet(streets.indexOf(scenario.street));
+            if (scenario.branchGraph) {
+              setBranchSession(startBranchSession(scenario.branchGraph));
+            }
+            setCoachExpanded(false);
+            setCoachExplanation("");
             onReset();
           }}>
             <RotateCcw size={17} />
@@ -370,9 +425,9 @@ function ReviewWorkspace({
 
         <div className="poker-table-card">
           <div className="table-toolbar">
-            <div className="table-stat"><span>Pot</span><strong>2,450</strong></div>
-            <div className="table-stat"><span>Effective stack</span><strong>24 BB</strong></div>
-            <div className="table-stat"><span>Street</span><strong>River</strong></div>
+            <div className="table-stat"><span>Pot</span><strong>{activeDecision.pot.toLocaleString()}</strong></div>
+            <div className="table-stat"><span>Effective stack</span><strong>{scenario.effectiveStack.toLocaleString()}</strong></div>
+            <div className="table-stat"><span>Street</span><strong>{activeDecision.street}</strong></div>
           </div>
 
           <div className="poker-table">
@@ -393,26 +448,30 @@ function ReviewWorkspace({
               <small>22.4 BB</small>
             </div>
             <div className="hero-seat">
-              <div className="hero-cards">{scenario.hero.map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}</div>
-              <div className="hero-label"><strong>You</strong><span>BB · {18 + scenarioIndex * 6} BB</span></div>
+              <div className="hero-cards">{scenario.heroCards.map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}</div>
+              <div className="hero-label"><strong>You</strong><span>Stack · {scenario.heroStack.toLocaleString()}</span></div>
             </div>
 
             <div className="board">
-              {cards.slice(0, visibleBoardCount).map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}
-              {visibleBoardCount === 0 && <span className="board-waiting">Hole cards only</span>}
+              {activeBoard.map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}
+              {activeBoard.length === 0 && <span className="board-waiting">Hole cards only</span>}
             </div>
-            <div className="pot-chip"><span>POT</span><strong>2,450</strong></div>
+            <div className="pot-chip"><span>POT</span><strong>{activeDecision.pot.toLocaleString()}</strong></div>
           </div>
 
           <div className="street-progress" aria-label="Replay progress">
             {streets.map((label, index) => (
               <button
                 key={label}
-                className={`progress-step ${index < street ? "progress-step--done" : ""} ${index === street ? "progress-step--active" : ""}`}
+                className={`progress-step ${index < activeStreetIndex ? "progress-step--done" : ""} ${index === activeStreetIndex ? "progress-step--active" : ""}`}
                 onClick={() => {
                   setStreet(index);
+                  setCoachExpanded(false);
+                  setCoachExplanation("");
+                  setCoachError("");
                   onReset();
                 }}
+                disabled={practiceMode === "branch" || !scenario.decisions[label]}
                 type="button"
               >
                 {label}
@@ -423,30 +482,37 @@ function ReviewWorkspace({
 
         <div className="decision-panel">
           <div className="decision-copy">
-            <span className="eyebrow">Decision point · {streets[street]}</span>
-            <h3>{scenario.prompt}</h3>
-            <p>Required equity: <strong>{scenario.requiredEquity.toFixed(1)}%</strong> · Hero equity vs range: <strong>{scenario.equity.toFixed(1)}%</strong></p>
+            <span className="eyebrow">Decision point · {activeDecision.street}</span>
+            <h3>{activeDecision.prompt}</h3>
+            <p>Required equity: <strong>{activeDecision.requiredEquity.toFixed(1)}%</strong> · Hero equity vs range: <strong>{activeDecision.heroEquity.toFixed(1)}%</strong></p>
           </div>
           <div className="decision-actions">
-            {["Fold", scenario.bestAction === "Call 1,100" ? "Call 1,100" : scenario.bestAction === "Call 900" ? "Call 900" : "Call 700", "Raise 2,600"].map((label) => (
+            {activeDecision.actions.map((label) => (
               <button
                 key={label}
                 className={`decision-button ${answer === label ? "decision-button--selected" : ""}`}
-                onClick={() => onAnswer(label)}
+                onClick={() => selectAction(label)}
+                disabled={isBranchComplete}
                 type="button"
               >
                 {label}
               </button>
             ))}
           </div>
-          {answer && (
-            <div className={`feedback ${isCorrect ? "feedback--good" : "feedback--warning"}`}>
-              <strong>{isCorrect ? "Correct action" : "Reconsider the line"}</strong>
+          {(answer || (practiceMode === "branch" && lastBranchStep)) && (
+            <div className={`feedback ${isCorrect ? "feedback--good" : lastBranchStep?.assessment === "acceptable" ? "feedback--neutral" : "feedback--warning"}`}>
+              <strong>{practiceMode === "branch" ?
+                `${lastBranchStep?.actionLabel}: ${lastBranchStep?.assessment === "recommended" ? "Strong line" : lastBranchStep?.assessment === "acceptable" ? "Playable alternative" : "Reconsider"}` :
+                isCorrect ? "Correct action" : "Reconsider the line"}</strong>
               <p>
-                {isCorrect
-                  ? `${scenario.bestAction} reaches the profitable branch with ${scenario.equity.toFixed(1)}% equity against the displayed range.`
-                  : `Against this range, ${scenario.bestAction.toLowerCase()} performs best. Compare the EV of continuing with ${scenario.equity.toFixed(1)}% equity against the ${scenario.requiredEquity}% threshold.`}
+                {practiceMode === "branch" ? lastBranchStep?.feedback :
+                  isCorrect ?
+                    `${activeDecision.recommendedAction} reaches the profitable branch with ${activeDecision.heroEquity.toFixed(1)}% equity against the displayed range.` :
+                    `Against this range, ${activeDecision.recommendedAction.toLowerCase()} performs best. Compare the EV of continuing with ${activeDecision.heroEquity.toFixed(1)}% equity against the ${activeDecision.requiredEquity}% threshold.`}
               </p>
+              {practiceMode === "branch" && isBranchComplete && branchSession && (
+                <strong className="branch-score">Branch score: {branchScore(branchSession)}%</strong>
+              )}
             </div>
           )}
         </div>
@@ -458,8 +524,8 @@ function ReviewWorkspace({
             <span className="coach-icon"><Sparkles size={17} /></span>
             <div><strong>Coach note</strong><small>Calculated context</small></div>
           </div>
-          <p className="coach-lede">This is a defend, not a pump.</p>
-          <p>{scenario.equity}% equity clears the required threshold by {(scenario.equity - scenario.requiredEquity).toFixed(1)} percentage points.</p>
+          <p className="coach-lede">{activeDecision.coach.lede}</p>
+          <p>{activeDecision.coach.summary}</p>
           {coachExpanded && (
             <div className="coach-expanded">
               <p>The recommendation assumes the villain range shown below. Tightening it materially can change which action is best.</p>
@@ -468,7 +534,7 @@ function ReviewWorkspace({
               {coachError && <p className="coach-error">{coachError}</p>}
             </div>
           )}
-          <div className="coach-metric"><span>Confidence</span><strong>{scenario.equity - scenario.requiredEquity > 8 ? "High" : "Medium"}</strong></div>
+          <div className="coach-metric"><span>{practiceMode === "branch" ? "Branch path" : "Confidence"}</span><strong>{practiceMode === "branch" ? `${branchSession?.history.length ?? 0} ${(branchSession?.history.length ?? 0) === 1 ? "decision" : "decisions"}` : activeDecision.heroEquity - activeDecision.requiredEquity > 8 ? "High" : "Medium"}</strong></div>
           <button className="coach-link" type="button" onClick={() => {
             if (coachExpanded) setCoachExpanded(false);
             else void loadCoachExplanation();
@@ -871,5 +937,6 @@ function HistoryMetric({ label, value, delta }: { label: string; value: string; 
 }
 
 function PokerCard({ rank, suit, red }: { rank: string; suit: string; red?: boolean }) {
-  return <span className={`playing-card ${red ? "playing-card--red" : ""}`}><b>{rank}</b><i>{suit}</i></span>;
+  const isRed = red ?? (suit === "♥" || suit === "♦");
+  return <span className={`playing-card ${isRed ? "playing-card--red" : ""}`}><b>{rank}</b><i>{suit}</i></span>;
 }

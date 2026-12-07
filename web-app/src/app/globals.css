@@ -351,6 +351,37 @@ a:focus-visible {
   margin-bottom: 17px;
 }
 
+.review-mode {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 3px;
+  border: 1px solid var(--line);
+  background: #f5f3eb;
+  border-radius: 6px;
+}
+
+.review-mode button {
+  min-width: 64px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.review-mode button.active {
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(32 49 43 / 12%);
+  color: var(--green-dark);
+}
+
+.review-mode button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
 .section-heading h2,
 .view-heading h2,
 .decision-copy h3 {
@@ -368,6 +399,35 @@ a:focus-visible {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
+}
+
+.review-brief {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.review-brief > span {
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  background: #fffdf7;
+  color: #4c605a;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.review-brief p {
+  flex-basis: 100%;
+  display: flex;
+  gap: 7px;
+  line-height: 1.4;
+}
+
+.review-brief p strong {
+  color: var(--green);
 }
 
 .eyebrow {
@@ -644,6 +704,11 @@ a:focus-visible {
   cursor: pointer;
 }
 
+.progress-step:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
 .progress-step--done {
   color: var(--green);
 }
@@ -707,9 +772,25 @@ a:focus-visible {
   background: #edf8f2;
 }
 
+.feedback--warning {
+  border-color: #bf6955;
+  background: #fff2ec;
+}
+
+.feedback--neutral {
+  border-color: #c79d35;
+  background: #fffaf0;
+}
+
 .feedback p {
   margin: 4px 0 0;
   color: #4c605a;
+}
+
+.branch-score {
+  display: block;
+  margin-top: 9px;
+  color: var(--green-dark);
 }
 
 .coach-panel,

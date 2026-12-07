@@ -167,6 +167,8 @@ export function PokerDashboard() {
             <button
               className="secondary-button"
               type="button"
+              aria-label="New hand"
+              title="New hand"
               onClick={() => {
                 setReviewIndex((current) => current + 1);
                 setAnswer(null);

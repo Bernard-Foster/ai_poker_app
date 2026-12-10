@@ -552,6 +552,50 @@ a:focus-visible {
   z-index: 2;
 }
 
+.table-seat {
+  min-width: 86px;
+  padding: 7px 8px;
+  transform: translate(-50%, -50%);
+}
+
+.table-seat--hero {
+  min-width: 145px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.table-seat--hero > .player-tag {
+  top: -10px;
+  right: 8px;
+}
+
+.table-seat--folded {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: #526b64;
+  box-shadow: none;
+  opacity: 0.62;
+  filter: saturate(0.45);
+  transition: opacity 220ms ease, filter 220ms ease, background 220ms ease;
+}
+
+.folded-badge {
+  position: absolute;
+  right: 7px;
+  bottom: -9px;
+  padding: 2px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 3px;
+  background: #2d443e;
+  color: #e6eeeb;
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  animation: folded-label-in 220ms ease both;
+}
+
 .player {
   min-width: 112px;
   padding: 8px 10px;
@@ -609,6 +653,23 @@ a:focus-visible {
   border-color: var(--mint);
 }
 
+.dealer-button {
+  position: absolute;
+  top: -10px;
+  left: 8px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #c9b36c;
+  border-radius: 50%;
+  background: #fff;
+  color: #18372f;
+  font-size: 10px;
+  font-weight: 900;
+  box-shadow: 0 2px 5px rgba(10, 36, 30, 0.2);
+}
+
 .hidden-cards {
   display: flex;
   gap: 3px;
@@ -622,12 +683,49 @@ a:focus-visible {
   border: 2px solid #fff;
   border-radius: 3px;
   background: #b74d47;
+  transform-origin: 50% 100%;
+  transition: transform 220ms ease, opacity 220ms ease;
+}
+
+.table-seat--folded .hidden-cards i:first-child {
+  transform: translate(7px, 8px) rotate(-72deg) scale(0.82);
+  opacity: 0.48;
+}
+
+.table-seat--folded .hidden-cards i:last-child {
+  transform: translate(-7px, 8px) rotate(72deg) scale(0.82);
+  opacity: 0.48;
+}
+
+@keyframes folded-label-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .table-seat--folded,
+  .hidden-cards i,
+  .folded-badge {
+    animation: none;
+    transition: none;
+  }
 }
 
 .hero-seat {
   bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
+}
+
+.hero-position {
+  top: -10px;
+  right: 6px;
 }
 
 .hero-cards {
@@ -639,6 +737,23 @@ a:focus-visible {
 .hero-cards .playing-card {
   width: 44px;
   height: 62px;
+}
+
+.poker-table--full .table-seat {
+  min-width: 78px;
+  padding: 6px 7px;
+}
+
+.poker-table--full .table-seat--hero {
+  min-width: 132px;
+  padding: 0;
+}
+
+.poker-table--full .table-seat strong {
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .hero-label {
@@ -921,31 +1036,88 @@ a:focus-visible {
   font-size: 10px;
 }
 
-.range-grid {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 3px;
-  margin-top: 12px;
+.range-summary {
+  margin: 10px 0 12px;
+  color: #536963;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
-.range-cell {
-  aspect-ratio: 1;
-  border-radius: 2px;
+.range-matrix--review {
+  width: 100%;
+  gap: 1px;
 }
 
-.range-cell--raise,
+.range-matrix--review .range-matrix-cell {
+  font-size: 5px;
+}
+
+.range-matrix .range-matrix-cell--value,
 .range-legend i.raise {
   background: var(--coral);
+  color: #fff;
 }
 
-.range-cell--call,
+.range-matrix .range-matrix-cell--call,
 .range-legend i.call {
   background: var(--amber);
+  color: #40300c;
 }
 
-.range-cell--fold,
-.range-legend i.fold {
-  background: #e4ebe7;
+.range-matrix .range-matrix-cell--bluff,
+.range-legend i.bluff {
+  background: var(--green);
+  color: #fff;
+}
+
+.range-matrix .range-matrix-cell--partial {
+  box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 2px rgba(17, 42, 36, 0.48);
+  background-image: linear-gradient(135deg, transparent 68%, rgba(255, 255, 255, 0.42) 68%);
+}
+
+.range-matrix .range-matrix-cell--blocked,
+.range-legend i.known {
+  background-color: #263b36;
+  background-image: repeating-linear-gradient(135deg, #263b36 0 3px, #50635d 3px 5px);
+  color: #d9e2de;
+}
+
+.range-matrix .range-matrix-cell--blocked {
+  opacity: 0.62;
+  text-decoration: line-through;
+}
+
+.range-removal-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.range-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.range-context span {
+  padding: 3px 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.range-rationale {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0 0;
+  padding-left: 15px;
+  color: #536963;
+  font-size: 9px;
+  line-height: 1.45;
 }
 
 .range-legend {
@@ -2401,6 +2573,69 @@ a:focus-visible {
 
   .player {
     min-width: 80px;
+  }
+
+  .poker-table--full .table-seat:not(.table-seat--hero) {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+  }
+
+  .poker-table--full .table-seat:not(.table-seat--hero) strong,
+  .poker-table--full .table-seat:not(.table-seat--hero) small,
+  .poker-table--full .table-seat:not(.table-seat--hero) .hidden-cards {
+    display: none;
+  }
+
+  .poker-table--full .table-seat:not(.table-seat--hero) .player-tag {
+    position: static;
+    padding: 3px;
+    background: transparent;
+    color: #fff;
+    font-size: 8px;
+  }
+
+  .poker-table--full .table-seat--folded .player-tag {
+    transform: translateY(-4px);
+  }
+
+  .poker-table--full .folded-badge {
+    right: 50%;
+    bottom: 2px;
+    padding: 1px 2px;
+    border: 0;
+    background: transparent;
+    font-size: 5px;
+    transform: translateX(50%);
+  }
+
+  .poker-table--full .table-seat .dealer-button {
+    top: -7px;
+    left: -5px;
+    width: 16px;
+    height: 16px;
+    font-size: 8px;
+  }
+
+  .poker-table--full .table-seat--hero {
+    width: 82px;
+    min-width: 82px;
+    max-width: 82px;
+  }
+
+  .poker-table--full .table-seat--hero .hero-cards .playing-card {
+    width: 28px;
+    height: 41px;
+  }
+
+  .poker-table--full .table-seat--hero .hero-label {
+    gap: 8px;
+    padding: 6px 7px;
+    font-size: 9px;
   }
 
   .player strong {

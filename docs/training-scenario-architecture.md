@@ -115,6 +115,21 @@ The engine must stay pure. It must not call PokerKit, Gemini, Firebase, random n
 - Use terminal nodes for fold or hand completion rather than fabricated later streets.
 - Persist session history as `{graphSlug, graphVersion, nodeId, actionId}` so an old learner attempt remains reproducible.
 
+## Future Skill: Range Prediction Calibration
+
+Add a lesson mode that asks the learner to estimate the opponent's range before each new street is revealed. The learner should assign hand groups to value, continue/call, bluff, and fold buckets, then explain the key assumption in one sentence.
+
+After the next action or board card appears, RiverLab should score the estimate against the verified range model:
+
+- Track which predicted combos survive, narrow, or are contradicted.
+- Show calibration by category, not only whether the final action guess was correct.
+- Replay the same hand at the turn and river to reveal how the range changes.
+- Aggregate predictions across many hands by opponent profile, position, bet size, and board texture.
+- Surface persistent tendencies such as over-narrowing bluffs, ignoring thin value, or failing to remove blocker combos.
+- Keep the verified solver/PokerKit result hidden until the learner locks the estimate.
+
+This is a later development track. It should reuse the review template and branch graph, but it must not block the current Replay, What-if, or Hand Review work.
+
 ## Current Implementation
 
 - Graph schema: `web-app/src/lib/reviews/practice.ts`

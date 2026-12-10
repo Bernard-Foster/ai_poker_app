@@ -26,6 +26,15 @@ import { AdSlot } from "@/components/ad-slot";
 import { RangeMatrix } from "@/components/range-matrix";
 import { botTemplates, defaultBotTemplate } from "@/lib/bots/templates";
 import {
+  parseEquityResponse,
+  reviewEquityRequest,
+} from "@/lib/reviews/equity";
+import {
+  rangeCategoryCount,
+  rangeComboCount,
+  rangeRows,
+} from "@/lib/reviews/range-heatmap";
+import {
   branchScore,
   chooseBranchAction,
   getBranchNode,
@@ -234,6 +243,11 @@ function ReviewWorkspace({
     scenario.branchGraph ? startBranchSession(scenario.branchGraph) : null,
   );
   const [coachExpanded, setCoachExpanded] = useState(false);
+  const [equityState, setEquityState] = useState<{
+    requestKey: string;
+    status: "ready" | "error";
+    heroEquity?: number;
+  } | null>(null);
   const [coachLoading, setCoachLoading] = useState(false);
   const [coachExplanation, setCoachExplanation] = useState("");
   const [coachError, setCoachError] = useState("");
@@ -267,8 +281,51 @@ function ReviewWorkspace({
     visibleBoard({ board: scenario.board }, branchNode) :
     scenario.board.slice(0, visibleBoardCount);
   const lastBranchStep = branchSession?.history.at(-1);
+  const canVerifyRange = practiceMode === "replay" &&
+    !!activeDecision && activeDecision.street === scenario.street;
+  const equityRequest = canVerifyRange && activeDecision ?
+    reviewEquityRequest(scenario.heroCards, activeBoard, scenario.range) : null;
+  const equityRequestKey = equityRequest ? JSON.stringify(equityRequest) : "";
+
+  useEffect(() => {
+    if (!equityRequestKey) return;
+    const controller = new AbortController();
+    fetch("/api/equity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: equityRequestKey,
+      signal: controller.signal,
+    })
+      .then((response) => response.json().then((body) => ({ response, body })))
+      .then(({ response, body }) => {
+        if (!response.ok) throw new Error(
+          typeof body.message === "string" ? body.message : "PokerKit calculation failed.",
+        );
+        const result = parseEquityResponse(body);
+        setEquityState({
+          requestKey: equityRequestKey,
+          status: "ready",
+          heroEquity: result.heroEquity,
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setEquityState({
+          requestKey: equityRequestKey,
+          status: "error",
+        });
+      });
+    return () => controller.abort();
+  }, [equityRequestKey]);
+
   if (!activeDecision) return null;
 
+  const verifiedHeroEquity = equityState?.requestKey === equityRequestKey &&
+    equityState.status === "ready" ?
+    equityState.heroEquity ?? activeDecision.heroEquity : activeDecision.heroEquity;
+  const requiredEquity = activeDecision.amountToCall === 0 ? 0 :
+    activeDecision.amountToCall /
+      (activeDecision.pot + activeDecision.amountToCall) * 100;
   const activeStreetIndex = streets.indexOf(activeDecision.street);
   const isBranchComplete = practiceMode === "branch" &&
     branchSession?.status !== "active";
@@ -311,7 +368,7 @@ function ReviewWorkspace({
 
     setCoachLoading(true);
     setCoachError("");
-    const equity = activeDecision.heroEquity / 100;
+    const equity = verifiedHeroEquity / 100;
     const callEv = equity * activeDecision.pot -
       (1 - equity) * activeDecision.amountToCall;
     const facts = {
@@ -322,7 +379,7 @@ function ReviewWorkspace({
       recommendedAction: activeDecision.recommendedAction,
       grade: answer ? (isCorrect ? "Good" : "Reconsider") : null,
       confidence: {
-        level: activeDecision.heroEquity - activeDecision.requiredEquity > 8 ?
+        level: verifiedHeroEquity - requiredEquity > 8 ?
           "high" : "medium",
         reasons: ["Equity and threshold come from the review calculation."],
       },
@@ -331,10 +388,9 @@ function ReviewWorkspace({
       effectiveStack: scenario.effectiveStack,
       potOdds: (activeDecision.amountToCall /
         (activeDecision.pot + activeDecision.amountToCall)) * 100,
-      requiredEquity: activeDecision.requiredEquity,
-      heroEquity: activeDecision.heroEquity,
-      equityAdvantage: activeDecision.heroEquity -
-        activeDecision.requiredEquity,
+      requiredEquity,
+      heroEquity: verifiedHeroEquity,
+      equityAdvantage: verifiedHeroEquity - requiredEquity,
       spr: scenario.effectiveStack / Math.max(activeDecision.pot, 1),
       actions: [
         {
@@ -354,7 +410,7 @@ function ReviewWorkspace({
         isRangeSensitive: scenario.range.isRangeSensitive,
       },
       keyFactors: [
-        `Hero equity exceeds required equity by ${(activeDecision.heroEquity - activeDecision.requiredEquity).toFixed(1)} points.`,
+        `Hero equity exceeds required equity by ${(verifiedHeroEquity - requiredEquity).toFixed(1)} points.`,
         `Practice focus: ${scenario.practiceFocus}`,
       ],
     };
@@ -432,27 +488,43 @@ function ReviewWorkspace({
             <div className="table-stat"><span>Street</span><strong>{activeDecision.street}</strong></div>
           </div>
 
-          <div className="poker-table">
-            <div className="player player--top">
-              <span className="player-tag">CO</span>
-              <strong>NightShift</strong>
-              <small>31.8 BB</small>
-              <div className="hidden-cards"><i /><i /></div>
-            </div>
-            <div className="player player--left">
-              <span className="player-tag">BTN</span>
-              <strong>FoldEquity</strong>
-              <small>18.2 BB</small>
-            </div>
-            <div className="player player--right player--active">
-              <span className="player-tag">SB</span>
-              <strong>Maverick</strong>
-              <small>22.4 BB</small>
-            </div>
-            <div className="hero-seat">
-              <div className="hero-cards">{scenario.heroCards.map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}</div>
-              <div className="hero-label"><strong>You</strong><span>Stack · {scenario.heroStack.toLocaleString()}</span></div>
-            </div>
+          <div className={`poker-table ${scenario.seats.length >= 8 ? "poker-table--full" : ""}`}>
+            {scenario.seats.map((seat, seatIndex) => {
+              const heroIndex = scenario.seats.findIndex((candidate) => candidate.isHero);
+              const stepsBeforeHero = (heroIndex - seatIndex + scenario.seats.length) % scenario.seats.length;
+              const angle = (90 - stepsBeforeHero * (360 / scenario.seats.length)) * (Math.PI / 180);
+              const style = {
+                left: `${50 + Math.cos(angle) * 40}%`,
+                top: `${50 + Math.sin(angle) * 39}%`,
+              };
+              const folded = !!seat.foldedOn &&
+                streets.indexOf(seat.foldedOn) <= activeStreetIndex;
+              return (
+                <div
+                  className={`player table-seat ${seat.isHero ? "table-seat--hero" : ""} ${folded ? "table-seat--folded" : ""}`}
+                  key={seat.position}
+                  style={style}
+                  title={`${seat.position}: ${seat.name}, ${seat.stackBb} BB${folded ? ", folded" : ""}`}
+                  aria-label={`${seat.position}, ${seat.name}, ${seat.stackBb} big blinds${folded ? ", folded" : ", active"}`}
+                >
+                  <span className="player-tag">{seat.position}</span>
+                  {seat.position === "BTN" && <span className="dealer-button" aria-label="Dealer button">D</span>}
+                  {seat.isHero ? (
+                    <>
+                      <div className="hero-cards">{scenario.heroCards.map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}</div>
+                      <div className="hero-label"><strong>You · {seat.position}</strong><span>{seat.stackBb} BB</span></div>
+                    </>
+                  ) : (
+                    <>
+                      <strong>{seat.name}</strong>
+                      <small>{seat.stackBb} BB</small>
+                      <div className="hidden-cards"><i /><i /></div>
+                      {folded && <span className="folded-badge">Folded</span>}
+                    </>
+                  )}
+                </div>
+              );
+            })}
 
             <div className="board">
               {activeBoard.map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}
@@ -486,7 +558,7 @@ function ReviewWorkspace({
           <div className="decision-copy">
             <span className="eyebrow">Decision point · {activeDecision.street}</span>
             <h3>{activeDecision.prompt}</h3>
-            <p>Required equity: <strong>{activeDecision.requiredEquity.toFixed(1)}%</strong> · Hero equity vs range: <strong>{activeDecision.heroEquity.toFixed(1)}%</strong></p>
+            <p>Required equity: <strong>{requiredEquity.toFixed(1)}%</strong> · Hero equity vs range: <strong>{verifiedHeroEquity.toFixed(1)}%</strong></p>
           </div>
           <div className="decision-actions">
             {activeDecision.actions.map((label) => (
@@ -509,8 +581,8 @@ function ReviewWorkspace({
               <p>
                 {practiceMode === "branch" ? lastBranchStep?.feedback :
                   isCorrect ?
-                    `${activeDecision.recommendedAction} reaches the profitable branch with ${activeDecision.heroEquity.toFixed(1)}% equity against the displayed range.` :
-                    `Against this range, ${activeDecision.recommendedAction.toLowerCase()} performs best. Compare the EV of continuing with ${activeDecision.heroEquity.toFixed(1)}% equity against the ${activeDecision.requiredEquity}% threshold.`}
+                    `${activeDecision.recommendedAction} reaches the profitable branch with ${verifiedHeroEquity.toFixed(1)}% equity against the displayed range.` :
+                    `Against this range, ${activeDecision.recommendedAction.toLowerCase()} performs best. Compare the EV of continuing with ${verifiedHeroEquity.toFixed(1)}% equity against the ${requiredEquity.toFixed(1)}% threshold.`}
               </p>
               {practiceMode === "branch" && isBranchComplete && branchSession && (
                 <strong className="branch-score">Branch score: {branchScore(branchSession)}%</strong>
@@ -536,7 +608,7 @@ function ReviewWorkspace({
               {coachError && <p className="coach-error">{coachError}</p>}
             </div>
           )}
-          <div className="coach-metric"><span>{practiceMode === "branch" ? "Branch path" : "Confidence"}</span><strong>{practiceMode === "branch" ? `${branchSession?.history.length ?? 0} ${(branchSession?.history.length ?? 0) === 1 ? "decision" : "decisions"}` : activeDecision.heroEquity - activeDecision.requiredEquity > 8 ? "High" : "Medium"}</strong></div>
+          <div className="coach-metric"><span>{practiceMode === "branch" ? "Branch path" : "Confidence"}</span><strong>{practiceMode === "branch" ? `${branchSession?.history.length ?? 0} ${(branchSession?.history.length ?? 0) === 1 ? "decision" : "decisions"}` : verifiedHeroEquity - requiredEquity > 8 ? "High" : "Medium"}</strong></div>
           <button className="coach-link" type="button" onClick={() => {
             if (coachExpanded) setCoachExpanded(false);
             else void loadCoachExplanation();
@@ -549,13 +621,33 @@ function ReviewWorkspace({
         </section>
 
         <section className="range-panel">
-          <div className="panel-heading"><strong>Villain range</strong><span>47 combos</span></div>
-          <div className="range-grid" aria-label="Opponent range grid">
-            {Array.from({ length: 64 }).map((_, index) => (
-              <span key={index} className={`range-cell range-cell--${index % 7 === 0 ? "raise" : index % 4 === 0 ? "call" : "fold"}`} />
+          <div className="panel-heading"><strong>Villain range</strong><span>{rangeComboCount(scenario.range, [...scenario.heroCards, ...activeBoard])} of {rangeComboCount(scenario.range)} combos</span></div>
+          <p className="range-summary">{scenario.range.summary}</p>
+          <div className="range-matrix range-matrix--review" aria-label="Opponent range matrix">
+            {rangeRows(scenario.range, [...scenario.heroCards, ...activeBoard]).flat().map((cell) => (
+              <span
+                className={`range-matrix-cell ${cell.category ? `range-matrix-cell--${cell.category}` : ""} ${cell.blocked ? "range-matrix-cell--blocked" : ""} ${cell.partiallyBlocked ? "range-matrix-cell--partial" : ""}`}
+                key={cell.label}
+                title={cell.blocked ? `${cell.label}: impossible from known cards` : cell.category ? `${cell.label}: ${cell.combos} available combos, ${cell.category}` : `${cell.label}: ${cell.combos} available combos, outside modeled range`}
+                aria-label={cell.blocked ? `${cell.label}, blocked by known cards` : cell.category ? `${cell.label}, ${cell.combos} combos, ${cell.category}` : `${cell.label}, ${cell.combos} combos, outside modeled range`}
+              >{cell.label}</span>
             ))}
           </div>
-          <div className="range-legend"><span><i className="raise" />Value</span><span><i className="call" />Bluff</span><span><i className="fold" />Fold</span></div>
+          <div className="range-legend">
+            <span><i className="raise" />Value {rangeCategoryCount(scenario.range, "value", [...scenario.heroCards, ...activeBoard])}</span>
+            <span><i className="call" />Call {rangeCategoryCount(scenario.range, "call", [...scenario.heroCards, ...activeBoard])}</span>
+            <span><i className="bluff" />Bluff {rangeCategoryCount(scenario.range, "bluff", [...scenario.heroCards, ...activeBoard])}</span>
+            <span><i className="known" />Removed / blocked</span>
+          </div>
+          <p className="range-removal-note">Striped cells lose known-card combos. Dark cells are impossible.</p>
+          <div className="range-context">
+            <span>{scenario.range.confidence} confidence</span>
+            <span>{scenario.range.isRangeSensitive ? "Range-sensitive" : "Stable range"}</span>
+            <span>{scenario.range.source}</span>
+          </div>
+          <ul className="range-rationale">
+            {scenario.range.rationale.map((reason) => <li key={reason}>{reason}</li>)}
+          </ul>
         </section>
 
         <AdSlot placement="sidebar" />

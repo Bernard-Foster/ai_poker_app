@@ -382,6 +382,21 @@ a:focus-visible {
   opacity: 0.4;
 }
 
+.review-navigation {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+}
+
+.review-navigation > span {
+  min-width: 42px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  text-align: center;
+}
+
 .section-heading h2,
 .view-heading h2,
 .decision-copy h3 {
@@ -2646,6 +2661,10 @@ a:focus-visible {
 
   .section-heading .review-mode {
     justify-self: start;
+  }
+
+  .section-heading .review-navigation {
+    justify-self: end;
   }
 
   .section-heading h2,

@@ -57,10 +57,19 @@ const hand: TournamentHandHistory = {
   winners: [{ seat: 0, name: "You", amountWon: 3_200 }],
 };
 
-const text = `${tournamentHistoryToText(hand)}\n\n${tournamentHistoryToText(hand)}`;
+const botOnlyHand: TournamentHandHistory = {
+  ...hand,
+  id: "bot-only-round-trip-hand",
+  players: hand.players.map((player) => ({
+    ...player,
+    isHero: false,
+    holeCards: undefined,
+  })),
+};
+const text = `${tournamentHistoryToText(hand)}\n\n${tournamentHistoryToText(hand)}\n\n${tournamentHistoryToText(botOnlyHand)}`;
 const parsed = parseRiverLabHistory(text);
 assert.equal(parsed.errors.length, 0);
-assert.equal(parsed.hands.length, 2);
+assert.equal(parsed.hands.length, 3);
 assert.equal(parsed.hands[0].handNumber, 17);
 assert.equal(parsed.hands[0].players.length, 2);
 assert.equal(parsed.hands[0].players[0].holeCards?.length, 2);
@@ -69,10 +78,17 @@ assert(parsed.hands[0].actions.some((action) => action.type === "raise"));
 
 const reviews = historyToReviewTemplates(parsed.hands);
 assert.equal(reviews.errors.length, 0);
-assert.equal(reviews.templates.length, 2);
+assert.equal(reviews.templates.length, 3);
 assert.equal(reviews.templates[0].street, "River");
 assert.equal(reviews.templates[0].heroCards.length, 2);
 assert.equal(reviews.templates[0].board.length, 5);
+assert.equal(new Set(reviews.templates[0].seats.map((seat) => seat.position)).size, 2);
+assert.deepEqual(
+  Object.keys(reviews.templates[0].decisions),
+  ["Preflop", "Flop", "Turn", "River"],
+);
+assert.equal(reviews.templates[2].heroCards.length, 0);
+assert.equal(reviews.templates[2].seats.filter((seat) => seat.isHero).length, 1);
 
 const invalid = parseRiverLabHistory("not a RiverLab file");
 assert.equal(invalid.hands.length, 0);

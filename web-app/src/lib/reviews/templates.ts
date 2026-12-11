@@ -7,7 +7,7 @@ export type ReviewCard = {
 };
 
 export type ReviewStreet = "Preflop" | "Flop" | "Turn" | "River";
-export type ReviewPosition = "UTG" | "UTG+1" | "UTG+2" | "MP" | "HJ" | "CO" | "BTN" | "SB" | "BB";
+export type ReviewPosition = "UTG" | "UTG+1" | "UTG+2" | "MP" | "LJ" | "HJ" | "CO" | "BTN" | "SB" | "BB";
 export type ReviewSeat = {
   position: ReviewPosition;
   name: string;

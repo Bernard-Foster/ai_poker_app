@@ -1,6 +1,8 @@
 import type { TournamentHandHistory } from "@/lib/tournament/history";
 import type {
   ReviewCard,
+  ReviewPosition,
+  ReviewStreet,
   ReviewTemplate,
 } from "@/lib/reviews/templates";
 
@@ -14,68 +16,107 @@ function card(card: { rank: string; suit: string }): ReviewCard | null {
   return suit ? { rank: card.rank, suit: suit as ReviewCard["suit"] } : null;
 }
 
+const streetOrder: ReviewStreet[] = ["Preflop", "Flop", "Turn", "River"];
+
+function reviewStreet(street: string): ReviewStreet {
+  return `${street[0].toUpperCase()}${street.slice(1)}` as ReviewStreet;
+}
+
+function tablePositions(playerCount: number): ReviewPosition[] {
+  if (playerCount <= 2) return ["BTN", "BB"];
+  if (playerCount === 3) return ["BTN", "SB", "BB"];
+  if (playerCount === 4) return ["BTN", "SB", "BB", "CO"];
+  if (playerCount === 5) return ["BTN", "SB", "BB", "UTG", "CO"];
+  if (playerCount === 6) return ["BTN", "SB", "BB", "UTG", "MP", "CO"];
+  if (playerCount === 7) return ["BTN", "SB", "BB", "UTG", "UTG+1", "MP", "CO"];
+  if (playerCount === 8) return ["BTN", "SB", "BB", "UTG", "UTG+1", "UTG+2", "MP", "CO"];
+  if (playerCount === 9) return ["BTN", "SB", "BB", "UTG", "UTG+1", "UTG+2", "MP", "HJ", "CO"];
+  return ["BTN", "SB", "BB", "UTG", "UTG+1", "UTG+2", "MP", "LJ", "HJ", "CO"];
+}
+
 export function historyToReviewTemplate(hand: TournamentHandHistory): ReviewTemplate {
-  const hero = hand.players.find((player) => player.isHero);
+  const hero = hand.players.find((player) => player.isHero) ??
+    hand.players.find((player) => hand.winners.some((winner) =>
+      winner.seat === player.seat,
+    )) ?? hand.players[0];
   const heroCards = (hero?.holeCards ?? []).map(card).filter(
     (value): value is ReviewCard => value !== null,
   );
   const board = hand.finalBoard.map(card).filter(
     (value): value is ReviewCard => value !== null,
   );
-  if (!hero || heroCards.length !== 2) {
-    throw new Error(`Hand ${hand.handNumber}: Hero hole cards are unavailable.`);
+  if (!hero) {
+    throw new Error(`Hand ${hand.handNumber}: no players were found.`);
   }
-  const street = board.length === 5 ? "River" : board.length === 4 ? "Turn" : "Flop";
-  const heroAction = [...hand.actions].reverse().find(
-    (action) => action.player === hero.name && action.type !== "showdown" && action.type !== "deal",
-  );
-  const finalAction = heroAction?.type === "fold" ? "Fold" :
-    heroAction?.amount ? `${heroAction.type[0].toUpperCase()}${heroAction.type.slice(1)} ${heroAction.amount}` :
-      heroAction ? `${heroAction.type[0].toUpperCase()}${heroAction.type.slice(1)}` :
-        "Review action";
+  const street = board.length === 5 ? "River" : board.length === 4 ? "Turn" : board.length === 3 ? "Flop" : "Preflop";
+  const availableStreets = streetOrder.slice(0, streetOrder.indexOf(street) + 1);
   const winner = hand.winners.find((candidate) => candidate.name === hero.name);
-  const prompt = heroAction ?
-    `${hero.name} chose ${finalAction.toLowerCase()} on the ${street.toLowerCase()}.` :
-    `Review the final ${street.toLowerCase()} decision.`;
-  const pot = Math.max(
-    0,
-    ...hand.actions.map((action) => action.potBefore ?? 0),
+  const positions = tablePositions(hand.players.length);
+  const positionsBySeat = new Map(
+    hand.players.map((_, index) => [
+      hand.players[index].seat,
+      positions[(hand.players[index].seat - hand.buttonSeat + hand.players.length) % hand.players.length],
+    ]),
   );
+  const decisions = Object.fromEntries(availableStreets.map((reviewStreetName) => {
+    const heroAction = [...hand.actions].reverse().find((action) =>
+      action.player === hero.name &&
+      reviewStreet(action.street) === reviewStreetName &&
+      action.type !== "showdown" &&
+      action.type !== "deal" &&
+      action.type !== "post",
+    );
+    const finalAction = heroAction?.type === "fold" ? "Fold" :
+      heroAction?.amount ? `${heroAction.type[0].toUpperCase()}${heroAction.type.slice(1)} ${heroAction.amount}` :
+        heroAction ? `${heroAction.type[0].toUpperCase()}${heroAction.type.slice(1)}` :
+          "Continue replay";
+    const streetActions = hand.actions.filter((action) =>
+      reviewStreet(action.street) === reviewStreetName,
+    );
+    const pot = Math.max(0, ...streetActions.map((action) => action.potBefore ?? 0));
+    return [reviewStreetName, {
+      pot,
+      amountToCall: heroAction?.type === "call" ? heroAction.amount ?? 0 : 0,
+      prompt: heroAction ?
+        `${hero.name} chose ${finalAction.toLowerCase()} on the ${reviewStreetName.toLowerCase()}.` :
+        `Replay ${reviewStreetName.toLowerCase()} and continue to the next recorded street.`,
+      heroEquity: 50,
+      requiredEquity: 0,
+      actions: [...new Set([finalAction, ...(heroAction ? ["Compare line"] : [])])],
+      recommendedAction: finalAction,
+      coach: {
+        lede: winner ? "The recorded line reached a winning result." : "Review the process, not only the result.",
+        summary: "Imported RiverLab hands preserve the visible replay. Solver analysis requires a later range estimate.",
+      },
+    }];
+  }));
 
   return {
     id: hand.id,
-    title: `Imported hand ${hand.handNumber}`,
+    title: `Imported hand ${hand.handNumber} · ${hand.tableId}`,
     topic: "Imported tournament hand",
     goal: "Replay the recorded line and compare the actual decision with the available evidence.",
     difficulty: "intermediate",
     tableLabel: `RiverLab · ${hand.tableId}`,
     handLabel: `Hand #${hand.handNumber} · Level ${hand.level}`,
     street,
-    seats: hand.players.map((player) => ({
-      position: player.isHero ? "BB" : "CO",
-      name: player.name,
-      stackBb: Math.round((player.startingStack / hand.bigBlind) * 10) / 10,
-      isHero: player.isHero,
-    })),
+    seats: hand.players.map((player) => {
+      const fold = hand.actions.find((action) =>
+        action.player === player.name && action.type === "fold",
+      );
+      return {
+        position: positionsBySeat.get(player.seat) ?? "MP",
+        name: player.name,
+        stackBb: Math.round((player.startingStack / hand.bigBlind) * 10) / 10,
+        isHero: player.seat === hero.seat,
+        foldedOn: fold ? reviewStreet(fold.street) : undefined,
+      };
+    }),
     heroCards,
     board,
     effectiveStack: Math.min(...hand.players.map((player) => player.startingStack)),
     heroStack: hero?.startingStack ?? 0,
-    decisions: {
-      [street]: {
-        pot,
-        amountToCall: 0,
-        prompt,
-        heroEquity: 50,
-        requiredEquity: 0,
-        actions: [...new Set([finalAction, "Fold", "Compare line"])],
-        recommendedAction: finalAction,
-        coach: {
-          lede: winner ? "The recorded line reached a winning result." : "Review the process, not only the result.",
-          summary: "Imported RiverLab hands preserve the visible replay. Solver analysis requires a later range estimate.",
-        },
-      },
-    },
+    decisions,
     range: {
       summary: "Imported hand range has not been calculated yet.",
       source: "RiverLab hand history import",
@@ -85,7 +126,7 @@ export function historyToReviewTemplate(hand: TournamentHandHistory): ReviewTemp
       call: [],
       bluff: [],
       rationale: [
-        "The importer preserves the actual Hero action and visible board.",
+        "The importer preserves the focus player's actual actions and visible board.",
         "Opponents' hidden cards are intentionally unavailable unless shown at showdown.",
         "Run a separate range assumption before solver comparison.",
       ],

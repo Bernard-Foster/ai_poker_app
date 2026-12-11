@@ -62,10 +62,6 @@ function parseHand(lines: string[], importIndex: number) {
       entryNumber: 1,
     });
   }
-  if (!players.some((player) => player.isHero)) {
-    throw new Error(`Hand ${header[1]}: Hero cards are missing.`);
-  }
-
   const actions: TournamentHistoryAction[] = [];
   let currentStreet: TournamentStreet = "preflop";
   let finalBoard: PublicCard[] = [];

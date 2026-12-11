@@ -5,6 +5,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  ChevronLeft,
   ChevronRight,
   CircleHelp,
   Clock3,
@@ -194,20 +195,22 @@ export function PokerDashboard() {
             </div>
           </div>
           <div className="topbar-actions">
-            <button
-              className="secondary-button"
-              type="button"
-              aria-label="New hand"
-              title="New hand"
-              onClick={() => {
-                setReviewIndex((current) => current + 1);
-                setAnswer(null);
-                navigate("review");
-              }}
-            >
-              <Plus size={16} />
-              New hand
-            </button>
+            {view === "review" && (!importedFile || importedReviews.length > 1) && (
+              <button
+                className="secondary-button"
+                type="button"
+                aria-label="New hand"
+                title="New hand"
+                onClick={() => {
+                  setReviewIndex((current) => current + 1);
+                  setAnswer(null);
+                  navigate("review");
+                }}
+              >
+                <Plus size={16} />
+                New hand
+              </button>
+            )}
             <button className="primary-button" type="button" onClick={() => fileInputRef.current?.click()}>
               <Upload size={16} />
               Import history
@@ -232,6 +235,10 @@ export function PokerDashboard() {
               scenarioIndex={reviewIndex}
               importedFile={importedFile}
               importedReviews={importedReviews}
+              onReviewChange={(nextIndex) => {
+                setReviewIndex(nextIndex);
+                setAnswer(null);
+              }}
             />
           )}
           {view === "dojo" && <DojoView />}
@@ -251,6 +258,7 @@ function ReviewWorkspace({
   scenarioIndex,
   importedFile,
   importedReviews,
+  onReviewChange,
 }: {
   answer: string | null;
   onAnswer: (answer: string) => void;
@@ -258,6 +266,7 @@ function ReviewWorkspace({
   scenarioIndex: number;
   importedFile: { name: string; hands: number; errors: number } | null;
   importedReviews: ReviewTemplate[];
+  onReviewChange: (index: number) => void;
 }) {
   const availableReviews = importedReviews.length > 0 ? importedReviews : reviewTemplates;
   const scenario = availableReviews[scenarioIndex % availableReviews.length];
@@ -504,17 +513,42 @@ function ReviewWorkspace({
               onClick={() => selectMode("branch")}
             >What-if</button>
           </div>
-          <button className="icon-button" type="button" aria-label="Reset hand" onClick={() => {
-            setStreet(streets.indexOf(scenario.street));
-            if (scenario.branchGraph) {
-              setBranchSession(startBranchSession(scenario.branchGraph));
-            }
-            setCoachExpanded(false);
-            setCoachExplanation("");
-            onReset();
-          }}>
-            <RotateCcw size={17} />
-          </button>
+          <div className="review-navigation">
+            {importedFile && importedReviews.length > 1 && (
+              <>
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label="Previous imported hand"
+                  title="Previous hand"
+                  onClick={() => onReviewChange((scenarioIndex - 1 + importedReviews.length) % importedReviews.length)}
+                >
+                  <ChevronLeft size={17} />
+                </button>
+                <span>{scenarioIndex % importedReviews.length + 1} / {importedReviews.length}</span>
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label="Next imported hand"
+                  title="Next hand"
+                  onClick={() => onReviewChange((scenarioIndex + 1) % importedReviews.length)}
+                >
+                  <ChevronRight size={17} />
+                </button>
+              </>
+            )}
+            <button className="icon-button" type="button" aria-label="Reset hand" onClick={() => {
+              setStreet(streets.indexOf(scenario.street));
+              if (scenario.branchGraph) {
+                setBranchSession(startBranchSession(scenario.branchGraph));
+              }
+              setCoachExpanded(false);
+              setCoachExplanation("");
+              onReset();
+            }}>
+              <RotateCcw size={17} />
+            </button>
+          </div>
         </div>
 
         <div className="poker-table-card">
@@ -538,7 +572,7 @@ function ReviewWorkspace({
               return (
                 <div
                   className={`player table-seat ${seat.isHero ? "table-seat--hero" : ""} ${folded ? "table-seat--folded" : ""}`}
-                  key={seat.position}
+                  key={`${seat.position}-${seat.name}`}
                   style={style}
                   title={`${seat.position}: ${seat.name}, ${seat.stackBb} BB${folded ? ", folded" : ""}`}
                   aria-label={`${seat.position}, ${seat.name}, ${seat.stackBb} big blinds${folded ? ", folded" : ", active"}`}
@@ -547,8 +581,10 @@ function ReviewWorkspace({
                   {seat.position === "BTN" && <span className="dealer-button" aria-label="Dealer button">D</span>}
                   {seat.isHero ? (
                     <>
-                      <div className="hero-cards">{scenario.heroCards.map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}</div>
-                      <div className="hero-label"><strong>You · {seat.position}</strong><span>{seat.stackBb} BB</span></div>
+                      <div className="hero-cards">
+                        {scenario.heroCards.length > 0 ? scenario.heroCards.map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />) : <div className="hidden-cards" aria-label={`${seat.name} hole cards hidden`}><i /><i /></div>}
+                      </div>
+                      <div className="hero-label"><strong>{seat.name} · {seat.position}</strong><span>{seat.stackBb} BB</span></div>
                     </>
                   ) : (
                     <>

@@ -436,7 +436,9 @@ export class StructuredTournamentEngine {
       type: decision.action,
       seat,
       player: state.names[seat],
-      amount: decision.amount ?? (decision.action === "call" ? legal.chipRange?.min : undefined),
+      amount: decision.amount ?? (decision.action === "call"
+        ? Math.min(stackBefore, legal.chipRange?.min ?? 0)
+        : undefined),
       potBefore,
       stackBefore,
       stackAfter: table.seats()[seat]?.stack,
@@ -514,17 +516,20 @@ export class StructuredTournamentEngine {
       bigBlind: this.currentLevel().bigBlind,
       ante: this.currentLevel().ante,
       startedAt: new Date(now).toISOString(),
-      players: seats.map((seat, seatIndex) => ({
-        seat: seatIndex,
-        name: state.names[seatIndex] ?? `Bot ${seatIndex + 1}`,
-        isHero: state.id === this.heroTableId && seatIndex === this.heroSeat,
-        templateId: state.templates[seatIndex]?.id,
-        botType: state.templates[seatIndex]?.name,
-        startingStack: state.handStartChips > 0 ?
-          (seat?.totalChips ?? 0) : (seat?.stack ?? 0),
-        holeCards: (holeCards[seatIndex] ?? []).map(cardToPublic),
-        entryNumber: state.entryCounts[seatIndex] ?? 1,
-      })),
+      players: seats.flatMap((seat, seatIndex) => {
+        if (!seat || seat.totalChips <= 0) return [];
+        return [{
+          seat: seatIndex,
+          name: state.names[seatIndex] ?? `Bot ${seatIndex + 1}`,
+          isHero: state.id === this.heroTableId && seatIndex === this.heroSeat,
+          templateId: state.templates[seatIndex]?.id,
+          botType: state.templates[seatIndex]?.name,
+          startingStack: state.handStartChips > 0 ?
+            seat.totalChips : seat.stack,
+          holeCards: (holeCards[seatIndex] ?? []).map(cardToPublic),
+          entryNumber: state.entryCounts[seatIndex] ?? 1,
+        }];
+      }),
       actions: [],
       finalBoard: [],
       winners: [],
@@ -694,11 +699,15 @@ export class StructuredTournamentEngine {
     if (!state.table.isHandInProgress() ||
       !state.table.isBettingRoundInProgress()) return [];
     const legal = state.table.legalActions();
-    return legal.actions.map((type: TournamentAction) => ({
-      type,
-      minAmount: legal.chipRange?.min,
-      maxAmount: legal.chipRange?.max,
-    }));
+    const stack = state.table.seats()[this.heroSeat]?.stack ?? 0;
+    return legal.actions
+      .filter((type: TournamentAction) => stack > 0 ||
+        type === "check" || type === "call")
+      .map((type: TournamentAction) => ({
+        type,
+        minAmount: legal.chipRange?.min,
+        maxAmount: legal.chipRange?.max,
+      }));
   }
 
   private rebalanceIfNeeded() {

@@ -50,6 +50,41 @@ for (const presetId of ["heads-up-drill", "classic-24", "dania-20-turbo"]) {
   assert.equal(final.status, "complete", `${presetId}: did not complete`);
   assert.equal(final.remainingPlayers, 1);
   assert(final.chipsInPlay >= expectedStartingChips);
+  const histories = engine.history();
+  const illegalAllInFolds = histories.flatMap((hand) =>
+    hand.actions
+      .filter((action) => action.type === "fold" && action.stackBefore === 0)
+      .map((action) => ({ hand: hand.id, player: action.player })),
+  );
+  assert.equal(
+    illegalAllInFolds.length,
+    0,
+    `${presetId}: an all-in player folded: ${JSON.stringify(illegalAllInFolds.slice(0, 3))}`,
+  );
+  const invalidHands = histories.filter((hand) => {
+    const names = hand.players
+      .filter((player) => player.startingStack > 0)
+      .map((player) => player.name);
+    const duplicateNames = new Set(names).size !== names.length;
+    const zeroStackWinner = hand.winners.some((winner) =>
+      (hand.players.find((player) => player.seat === winner.seat)
+        ?.startingStack ?? 0) <= 0,
+    );
+    return duplicateNames || zeroStackWinner;
+  });
+  assert.equal(
+    invalidHands.length,
+    0,
+    `${presetId}: invalid player identities: ${JSON.stringify(invalidHands.slice(0, 3).map((hand) => ({
+      id: hand.id,
+      players: hand.players.map((player) => ({
+        seat: player.seat,
+        name: player.name,
+        startingStack: player.startingStack,
+      })),
+      winners: hand.winners,
+    })))}`,
+  );
   console.log(JSON.stringify({
     presetId,
     completedHands,

@@ -116,6 +116,10 @@ export function chooseBotDecision(
   const canCall = context.legalActions.includes("call");
   const canRaise = context.legalActions.includes("raise");
   const canBet = context.legalActions.includes("bet");
+  if (context.stack <= 0) {
+    if (canCall) return { action: "call" };
+    if (canCheck) return { action: "check" };
+  }
   const openingThreshold = clamp(
     78 - variables.openFrequency * 0.48 + (position - 50) * -0.13,
     25,

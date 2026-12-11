@@ -377,11 +377,15 @@ export class TournamentEngine {
   private legalActions() {
     if (!this.table.isHandInProgress() || !this.table.isBettingRoundInProgress()) return [];
     const legal = this.table.legalActions();
-    return legal.actions.map((type: TournamentAction) => ({
-      type: type as TournamentAction,
-      minAmount: legal.chipRange?.min,
-      maxAmount: legal.chipRange?.max,
-    }));
+    const stack = this.table.seats()[this.heroSeat]?.stack ?? 0;
+    return legal.actions
+      .filter((type: TournamentAction) => stack > 0 ||
+        type === "check" || type === "call")
+      .map((type: TournamentAction) => ({
+        type: type as TournamentAction,
+        minAmount: legal.chipRange?.min,
+        maxAmount: legal.chipRange?.max,
+      }));
   }
 
   private advanceUntilHero(now = Date.now()) {

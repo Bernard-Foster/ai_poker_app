@@ -89,4 +89,13 @@ if ((duncePreflop.raise ?? 0) < 0.2) {
   throw new Error("Loose Dunce did not demonstrate wide, aggressive entry behavior.");
 }
 
+const allInBlindDecision = chooseBotDecision({
+  ...weakFacingBet,
+  template: botTemplates[0],
+  stack: 0,
+}, () => 0);
+if (allInBlindDecision.action === "fold") {
+  throw new Error("A zero-stack all-in player was allowed to fold.");
+}
+
 console.log(JSON.stringify({ preflopRates, pressureRates }, null, 2));

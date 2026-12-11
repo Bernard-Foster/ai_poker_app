@@ -39,7 +39,7 @@ export type TournamentPlayer = {
 export type TournamentSnapshot = {
   id: string;
   status: "lobby" | "running" | "complete";
-  fieldSize: 24;
+  fieldSize: number;
   remainingPlayers: number;
   chipsInPlay: number;
   tableId: string;

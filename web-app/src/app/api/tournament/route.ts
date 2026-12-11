@@ -4,13 +4,23 @@ import {
   TournamentEngine,
   type TournamentAction,
 } from "@/lib/tournament/engine";
+import { StructuredTournamentEngine } from "@/lib/tournament/structured-engine";
+import {
+  findTournamentPreset,
+  tournamentPresetSchema,
+} from "@/lib/tournament/structures";
 
 const startSchema = z.object({
   action: z.literal("start"),
-  startingStackBb: z.union([z.literal(15), z.literal(25), z.literal(40), z.literal(60)]),
-  levelMinutes: z.union([z.literal(2), z.literal(4), z.literal(6), z.literal(10)]),
+  startingStackBb: z.number().int().positive().max(1_000),
+  levelMinutes: z.number().int().positive().max(120),
   templateId: z.string().min(1),
   seed: z.number().int().optional(),
+  presetId: z.string().min(1).optional(),
+  botMix: z.array(z.object({
+    templateId: z.string().min(1),
+    percentage: z.number().min(0).max(100),
+  })).optional(),
   profileOverrides: z
     .object({
       aggression: z.number().int().min(0).max(100).optional(),
@@ -39,7 +49,8 @@ const tournamentRequestSchema = z.discriminatedUnion("action", [
   nextSchema,
 ]);
 
-type TournamentStore = Map<string, TournamentEngine>;
+type TournamentInstance = TournamentEngine | StructuredTournamentEngine;
+type TournamentStore = Map<string, TournamentInstance>;
 const globalStore = globalThis as typeof globalThis & {
   riverLabTournaments?: TournamentStore;
 };
@@ -87,7 +98,20 @@ export async function POST(request: Request) {
 
   try {
     if (parsed.data.action === "start") {
-      const tournament = new TournamentEngine({
+      const preset = parsed.data.presetId ?
+        findTournamentPreset(parsed.data.presetId) : null;
+      if (parsed.data.presetId && !preset) {
+        return errorResponse(new Error("Tournament preset was not found."), 404);
+      }
+      const tournament = preset ? new StructuredTournamentEngine({
+        preset: tournamentPresetSchema.parse({
+          ...preset,
+          botMix: parsed.data.botMix ?? preset.botMix,
+        }),
+        templateId: parsed.data.templateId,
+        seed: parsed.data.seed,
+        profileOverrides: parsed.data.profileOverrides,
+      }) : new TournamentEngine({
         startingStackBb: parsed.data.startingStackBb,
         levelMinutes: parsed.data.levelMinutes,
         templateId: parsed.data.templateId,

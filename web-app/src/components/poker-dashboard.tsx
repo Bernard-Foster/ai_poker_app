@@ -26,6 +26,10 @@ import { AdSlot } from "@/components/ad-slot";
 import { RangeMatrix } from "@/components/range-matrix";
 import { botTemplates, defaultBotTemplate } from "@/lib/bots/templates";
 import {
+  allocateBotMix,
+  tournamentPresets,
+} from "@/lib/tournament/structures";
+import {
   parseEquityResponse,
   reviewEquityRequest,
 } from "@/lib/reviews/equity";
@@ -708,34 +712,50 @@ function DojoView() {
 }
 
 function TournamentView() {
-  const [startingStack, setStartingStack] = useState(25);
-  const [blindMinutes, setBlindMinutes] = useState(4);
-  const [skill, setSkill] = useState("Club player");
-  const [selectedTemplateId, setSelectedTemplateId] = useState(defaultBotTemplate.id);
-  const [variables, setVariables] = useState({
-    Aggression: defaultBotTemplate.variables.aggression,
-    "Bluff frequency": defaultBotTemplate.variables.bluffFrequency,
-    "Calling station": defaultBotTemplate.variables.callingStation,
-    "ICM awareness": defaultBotTemplate.variables.icmAwareness,
-  });
+  const defaultPreset = tournamentPresets.find(
+    (preset) => preset.id === "classic-24",
+  ) ?? tournamentPresets[0];
+  const [selectedPresetId, setSelectedPresetId] = useState(defaultPreset.id);
+  const [botMix, setBotMix] = useState<Record<string, number>>(
+    Object.fromEntries(defaultPreset.botMix.map((entry) => [
+      entry.templateId,
+      entry.percentage,
+    ])),
+  );
   const [run, setRun] = useState<TournamentSnapshot | null>(null);
   const [tournamentBusy, setTournamentBusy] = useState(false);
   const [tournamentError, setTournamentError] = useState<string | null>(null);
   const liveTableRef = useRef<HTMLElement>(null);
-  const selectedTemplate = botTemplates.find((template) => template.id === selectedTemplateId) ?? defaultBotTemplate;
-  const setVariable = (key: keyof typeof variables, value: number) => setVariables((current) => ({ ...current, [key]: value }));
-  const selectTemplate = (templateId: string) => {
-    const template = botTemplates.find((candidate) => candidate.id === templateId);
-    if (!template) return;
-    setSelectedTemplateId(template.id);
-    setVariables({
-      Aggression: template.variables.aggression,
-      "Bluff frequency": template.variables.bluffFrequency,
-      "Calling station": template.variables.callingStation,
-      "ICM awareness": template.variables.icmAwareness,
-    });
+  const selectedPreset = tournamentPresets.find(
+    (preset) => preset.id === selectedPresetId,
+  ) ?? defaultPreset;
+  const botMixEntries = Object.entries(botMix).map(([templateId, percentage]) => ({
+    templateId,
+    percentage,
+  }));
+  const botMixTotal = botMixEntries.reduce(
+    (total, entry) => total + entry.percentage,
+    0,
+  );
+  const botAllocation = allocateBotMix(botMixEntries, selectedPreset.fieldSize);
+  const selectPreset = (presetId: string) => {
+    const preset = tournamentPresets.find((candidate) => candidate.id === presetId);
+    if (!preset) return;
+    setSelectedPresetId(presetId);
+    setBotMix(Object.fromEntries(preset.botMix.map((entry) => [
+      entry.templateId,
+      entry.percentage,
+    ])));
+    setRun(null);
+  };
+  const setBotPercentage = (templateId: string, percentage: number) => {
+    setBotMix((current) => ({ ...current, [templateId]: percentage }));
   };
   const startTournament = async () => {
+    if (Math.abs(botMixTotal - 100) > 0.001) {
+      setTournamentError("Bot mix must total 100%.");
+      return;
+    }
     setTournamentBusy(true);
     setTournamentError(null);
     try {
@@ -744,15 +764,11 @@ function TournamentView() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "start",
-          startingStackBb: startingStack,
-          levelMinutes: blindMinutes,
-          templateId: selectedTemplateId,
-          profileOverrides: {
-            aggression: variables.Aggression,
-            bluffFrequency: variables["Bluff frequency"],
-            callingStation: variables["Calling station"],
-            icmAwareness: variables["ICM awareness"],
-          },
+          startingStackBb: 25,
+          levelMinutes: selectedPreset.levels[0].durationMinutes,
+          templateId: defaultBotTemplate.id,
+          presetId: selectedPreset.id,
+          botMix: botMixEntries,
         }),
       });
       const body = await response.json();
@@ -833,51 +849,59 @@ function TournamentView() {
       {run ? (
         <section className="tournament-running-summary">
           <span className="eyebrow">Tournament running</span>
-          <strong>{run.remainingPlayers}/24 players · Level {run.level}</strong>
+          <strong>{run.remainingPlayers}/{run.fieldSize} players · Level {run.level}</strong>
           <button className="secondary-button" type="button" onClick={() => liveTableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>Jump to table</button>
         </section>
       ) : <section className="bot-level-panel">
-        <div className="panel-heading"><strong>Bot level</strong><span>Choose the field personality</span></div>
-        <div className="bot-levels">
-          {botTemplates.map((template) => (
+        <div className="panel-heading"><strong>Tournament preset</strong><span>Structure, timing, entries, and breaks</span></div>
+        <div className="tournament-preset-grid">
+          {tournamentPresets.map((preset) => (
             <button
-              className={`bot-level ${selectedTemplateId === template.id ? "bot-level--active" : ""}`}
-              key={template.id}
+              className={`tournament-preset ${selectedPreset.id === preset.id ? "tournament-preset--active" : ""}`}
+              key={preset.id}
               type="button"
-              onClick={() => selectTemplate(template.id)}
-              aria-pressed={selectedTemplateId === template.id}
+              onClick={() => selectPreset(preset.id)}
+              aria-pressed={selectedPreset.id === preset.id}
             >
-              <span>{template.level}</span>
-              <strong>{template.shortName}</strong>
-              <small>{template.variables.aggression}% aggression</small>
+              <strong>{preset.name}</strong>
+              <small>{preset.fieldSize} entries · {preset.seatsPerTable}-max</small>
+              <span>{preset.startingChips.toLocaleString()} chips · {preset.levels[0].durationMinutes} min levels</span>
             </button>
           ))}
         </div>
-        <p className="bot-level-description"><strong>{selectedTemplate.name}:</strong> {selectedTemplate.description}</p>
+        <p className="bot-level-description"><strong>{selectedPreset.name}:</strong> {selectedPreset.description}</p>
       </section>}
       <div className={`lab-grid ${run ? "lab-grid--running" : ""}`}>
         <section className="lab-panel">
-          <div className="panel-heading"><strong>Field</strong><span>24 players · 2 tables</span></div>
-          <div className="setting-row"><span>Hero table</span><strong>12 seats</strong></div>
-          <div className="setting-row"><span>Secondary table</span><strong>12 seats</strong></div>
-          <div className="setting-row"><span>Bot template</span><strong>{selectedTemplate.name}</strong></div>
-          <div className="setting-row"><span>Profile skill</span><strong>{selectedTemplate.skill}</strong></div>
+          <div className="panel-heading"><strong>Field</strong><span>{selectedPreset.fieldSize} entries · {Math.ceil(selectedPreset.fieldSize / selectedPreset.seatsPerTable)} tables</span></div>
+          <div className="setting-row"><span>Table size</span><strong>{selectedPreset.seatsPerTable}-max</strong></div>
+          <div className="setting-row"><span>Starting stack</span><strong>{selectedPreset.startingChips.toLocaleString()}</strong></div>
+          <div className="setting-row"><span>Bot entries</span><strong>{selectedPreset.fieldSize - 1}</strong></div>
+          <div className="setting-row"><span>Field type</span><strong>{selectedPreset.fieldSize === 2 ? "Heads-up" : selectedPreset.fieldSize <= 10 ? "Single table" : "Multi-table"}</strong></div>
         </section>
         <section className="lab-panel">
-          <div className="panel-heading"><strong>Structure</strong><span>Custom</span></div>
-          <label className="setting-control"><span>Starting stack</span><select value={startingStack} onChange={(event) => setStartingStack(Number(event.target.value))}><option value={15}>15 BB</option><option value={25}>25 BB</option><option value={40}>40 BB</option><option value={60}>60 BB</option></select></label>
-          <label className="setting-control"><span>Blind levels</span><select value={blindMinutes} onChange={(event) => setBlindMinutes(Number(event.target.value))}><option value={2}>2 minutes</option><option value={4}>4 minutes</option><option value={6}>6 minutes</option><option value={10}>10 minutes</option></select></label>
-          <label className="setting-control"><span>Average skill</span><select value={skill} onChange={(event) => setSkill(event.target.value)}><option>Beginner</option><option>Club player</option><option>Online reg</option><option>Advanced</option></select></label>
-          <div className="setting-row"><span>Current run</span><strong className="status-ready">{run ? `Hand ${run.handNumber}` : "Ready"}</strong></div>
+          <div className="panel-heading"><strong>Structure</strong><span>{selectedPreset.name}</span></div>
+          <div className="setting-row"><span>Level time</span><strong>{selectedPreset.levels[0].durationMinutes} min</strong></div>
+          <div className="setting-row"><span>Opening blinds</span><strong>{selectedPreset.levels[0].smallBlind}/{selectedPreset.levels[0].bigBlind}/{selectedPreset.levels[0].ante}</strong></div>
+          <div className="setting-row"><span>Breaks</span><strong>{selectedPreset.breaks.length}</strong></div>
+          <div className="setting-row"><span>Re-entry</span><strong>{selectedPreset.reentry.enabled ? selectedPreset.reentry.limit : "None"}</strong></div>
+          <div className="setting-row"><span>Registration</span><strong>{selectedPreset.registration.closesBeforeLevel ? `Before Level ${selectedPreset.registration.closesBeforeLevel}` : "Closed at start"}</strong></div>
         </section>
         <section className="lab-panel lab-panel--wide">
-          <div className="panel-heading"><strong>Personality variables</strong><span>Drag to shape the bot field</span></div>
-          <div className="variable-grid">{(Object.entries(variables) as [keyof typeof variables, number][]).map(([label, value]) => <Variable key={label} label={label} value={value} onChange={(next) => setVariable(label, next)} />)}</div>
+          <div className="panel-heading"><strong>Bot personality mix</strong><span>{botMixTotal}% total · fixed decision profiles</span></div>
+          <div className="variable-grid">{botTemplates.map((template) => {
+            const allocation = botAllocation.find((entry) => entry.templateId === template.id)?.count ?? 0;
+            return <div className="bot-mix-control" key={template.id}>
+              <Variable label={`${template.shortName} · ${allocation} bots`} value={botMix[template.id] ?? 0} onChange={(next) => setBotPercentage(template.id, next)} />
+              <small>{template.description}</small>
+            </div>;
+          })}</div>
+          {Math.abs(botMixTotal - 100) > 0.001 && <p className="bot-mix-error">Adjust the fixed personalities until the mix totals 100%.</p>}
         </section>
         {run && (
           <section ref={liveTableRef} tabIndex={-1} className="live-tournament lab-panel lab-panel--wide">
             <div className="live-tournament-header">
-              <div><span className="eyebrow">Live tournament · {run.tableId === "final-table" ? "Final table" : "Two-table stage"}</span><h3>Hand {run.handNumber} · {run.remainingPlayers}/24 remaining</h3><p>Level {run.level} · {run.smallBlind}/{run.bigBlind} + {run.ante} ante · {Math.floor(run.levelSecondsRemaining / 60)}:{String(run.levelSecondsRemaining % 60).padStart(2, "0")}</p></div>
+              <div><span className="eyebrow">Live tournament · {run.tableId === "final-table" ? "Final table" : run.tableId}</span><h3>Hand {run.handNumber} · {run.remainingPlayers}/{run.fieldSize} remaining</h3><p>Level {run.level} · {run.smallBlind}/{run.bigBlind} + {run.ante} ante · {Math.floor(run.levelSecondsRemaining / 60)}:{String(run.levelSecondsRemaining % 60).padStart(2, "0")}</p></div>
               <div className="live-pot"><span>Pot</span><strong>{run.pot}</strong></div>
             </div>
             <div className="live-board">{run.board.length === 0 ? <span>Board not dealt</span> : run.board.map((card) => <span className="mini-card" key={`${card.rank}${card.suit}`}>{card.rank}<i>{card.suit.toUpperCase()}</i></span>)}</div>

@@ -19,6 +19,7 @@ export type BotTemplate = {
   shortName: string;
   description: string;
   skill: BotSkill;
+  reentryChance: number;
   variables: BotVariables;
 };
 
@@ -30,6 +31,7 @@ export const botTemplates: BotTemplate[] = [
     shortName: "Nit",
     description: "Very tight and cautious. Enters few pots and over-folds to pressure.",
     skill: "beginner",
+    reentryChance: 0.12,
     variables: {
       aggression: 22,
       bluffFrequency: 12,
@@ -49,6 +51,7 @@ export const botTemplates: BotTemplate[] = [
     shortName: "Tight Passive",
     description: "Plays a narrow range, calls too often, and rarely takes initiative.",
     skill: "beginner",
+    reentryChance: 0.28,
     variables: {
       aggression: 30,
       bluffFrequency: 16,
@@ -68,6 +71,7 @@ export const botTemplates: BotTemplate[] = [
     shortName: "Station",
     description: "Keeps too much of its range, calls draws heavily, and almost never bluffs.",
     skill: "beginner",
+    reentryChance: 0.5,
     variables: {
       aggression: 24,
       bluffFrequency: 8,
@@ -87,6 +91,7 @@ export const botTemplates: BotTemplate[] = [
     shortName: "Loose Passive",
     description: "Enters a wide range for cheap but avoids aggression without a strong hand.",
     skill: "beginner",
+    reentryChance: 0.58,
     variables: {
       aggression: 34,
       bluffFrequency: 14,
@@ -106,6 +111,7 @@ export const botTemplates: BotTemplate[] = [
     shortName: "Loose Aggressive",
     description: "Plays many hands with pressure, frequent bluffs, and large sizing swings.",
     skill: "intermediate",
+    reentryChance: 0.82,
     variables: {
       aggression: 76,
       bluffFrequency: 68,
@@ -125,6 +131,7 @@ export const botTemplates: BotTemplate[] = [
     shortName: "Loose Dunce",
     description: "Extremely loose, erratic, and over-aggressive. Makes frequent sizing and range mistakes.",
     skill: "beginner",
+    reentryChance: 0.92,
     variables: {
       aggression: 91,
       bluffFrequency: 86,

@@ -45,7 +45,16 @@ import {
   startBranchSession,
 } from "@/lib/reviews/branch-engine";
 import { visibleBoard } from "@/lib/reviews/practice";
-import { reviewTemplates } from "@/lib/reviews/templates";
+import {
+  reviewTemplates,
+  type ReviewTemplate,
+} from "@/lib/reviews/templates";
+import {
+  tournamentHistoryToText,
+  type TournamentHandHistory,
+} from "@/lib/tournament/history";
+import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
+import { historyToReviewTemplates } from "@/lib/tournament/history-review";
 import type {
   TournamentAction,
   TournamentSnapshot,
@@ -72,7 +81,8 @@ export function PokerDashboard() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
   const [reviewIndex, setReviewIndex] = useState(0);
-  const [importedFile, setImportedFile] = useState<{ name: string; hands: number } | null>(null);
+  const [importedFile, setImportedFile] = useState<{ name: string; hands: number; errors: number } | null>(null);
+  const [importedReviews, setImportedReviews] = useState<ReviewTemplate[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const currentLabel = navItems.find((item) => item.id === view)?.label ?? "Dashboard";
@@ -100,8 +110,15 @@ export function PokerDashboard() {
   const importHistory = async (file?: File) => {
     if (!file) return;
     const text = await file.text();
-    const hands = text.match(/Game\s*#\d+(?:-\d+)?\s+starts/gi)?.length ?? 0;
-    setImportedFile({ name: file.name, hands });
+    const parsed = parseRiverLabHistory(text);
+    const converted = historyToReviewTemplates(parsed.hands);
+    const errors = [...parsed.errors, ...converted.errors];
+    setImportedFile({
+      name: file.name,
+      hands: converted.templates.length,
+      errors: errors.length,
+    });
+    setImportedReviews(converted.templates);
     setReviewIndex(0);
     setAnswer(null);
     setView("review");
@@ -214,6 +231,7 @@ export function PokerDashboard() {
               onReset={() => setAnswer(null)}
               scenarioIndex={reviewIndex}
               importedFile={importedFile}
+              importedReviews={importedReviews}
             />
           )}
           {view === "dojo" && <DojoView />}
@@ -232,14 +250,17 @@ function ReviewWorkspace({
   onReset,
   scenarioIndex,
   importedFile,
+  importedReviews,
 }: {
   answer: string | null;
   onAnswer: (answer: string) => void;
   onReset: () => void;
   scenarioIndex: number;
-  importedFile: { name: string; hands: number } | null;
+  importedFile: { name: string; hands: number; errors: number } | null;
+  importedReviews: ReviewTemplate[];
 }) {
-  const scenario = reviewTemplates[scenarioIndex % reviewTemplates.length];
+  const availableReviews = importedReviews.length > 0 ? importedReviews : reviewTemplates;
+  const scenario = availableReviews[scenarioIndex % availableReviews.length];
   const streets = ["Preflop", "Flop", "Turn", "River"] as const;
   const [street, setStreet] = useState(streets.indexOf(scenario.street));
   const [practiceMode, setPracticeMode] = useState<"replay" | "branch">("replay");
@@ -286,7 +307,9 @@ function ReviewWorkspace({
     scenario.board.slice(0, visibleBoardCount);
   const lastBranchStep = branchSession?.history.at(-1);
   const canVerifyRange = practiceMode === "replay" &&
-    !!activeDecision && activeDecision.street === scenario.street;
+    !!activeDecision && activeDecision.street === scenario.street &&
+    scenario.range.value.length + scenario.range.call.length +
+      scenario.range.bluff.length > 0;
   const equityRequest = canVerifyRange && activeDecision ?
     reviewEquityRequest(scenario.heroCards, activeBoard, scenario.range) : null;
   const equityRequestKey = equityRequest ? JSON.stringify(equityRequest) : "";
@@ -323,6 +346,15 @@ function ReviewWorkspace({
   }, [equityRequestKey]);
 
   if (!activeDecision) return null;
+  if (importedFile && importedReviews.length === 0) {
+    return (
+      <div className="view-shell">
+        <div className="field-error tournament-error">
+          No RiverLab hands could be imported from {importedFile.name}. {importedFile.errors} invalid hand record{importedFile.errors === 1 ? " was" : "s were"} rejected.
+        </div>
+      </div>
+    );
+  }
 
   const verifiedHeroEquity = equityState?.requestKey === equityRequestKey &&
     equityState.status === "ready" ?
@@ -725,6 +757,7 @@ function TournamentView() {
   const [run, setRun] = useState<TournamentSnapshot | null>(null);
   const [tournamentBusy, setTournamentBusy] = useState(false);
   const [tournamentError, setTournamentError] = useState<string | null>(null);
+  const [handHistory, setHandHistory] = useState<TournamentHandHistory[]>([]);
   const liveTableRef = useRef<HTMLElement>(null);
   const selectedPreset = tournamentPresets.find(
     (preset) => preset.id === selectedPresetId,
@@ -758,6 +791,7 @@ function TournamentView() {
     }
     setTournamentBusy(true);
     setTournamentError(null);
+    setHandHistory([]);
     try {
       const response = await fetch("/api/tournament", {
         method: "POST",
@@ -820,11 +854,22 @@ function TournamentView() {
 
   const tournamentId = run?.id;
   const tournamentStatus = run?.status;
+  const handHistoryCount = run?.handHistoryCount ?? 0;
   useEffect(() => {
     if (!tournamentId) return;
     liveTableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     liveTableRef.current?.focus({ preventScroll: true });
   }, [tournamentId]);
+  useEffect(() => {
+    if (!tournamentId || handHistoryCount === 0) return;
+    void fetch(`/api/tournament?tournamentId=${tournamentId}&history=true`, {
+      cache: "no-store",
+    })
+      .then((response) => response.json())
+      .then((body) => setHandHistory(
+        Array.isArray(body.history) ? body.history as TournamentHandHistory[] : [],
+      ));
+  }, [tournamentId, handHistoryCount]);
   useEffect(() => {
     if (!tournamentId || tournamentStatus === "complete") return;
     const timer = window.setInterval(async () => {
@@ -838,6 +883,16 @@ function TournamentView() {
     }, 1_000);
     return () => window.clearInterval(timer);
   }, [tournamentId, tournamentStatus]);
+
+  const exportHandHistory = () => {
+    const text = handHistory.map(tournamentHistoryToText).join("\n\n");
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${tournamentId ?? "riverlab-tournament"}-history.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="view-shell">
@@ -930,6 +985,33 @@ function TournamentView() {
                 ))
               ) : null}
               <button className="secondary-button" type="button" onClick={() => setRun(null)}>End display</button>
+            </div>
+          </section>
+        )}
+        {run && handHistory.length > 0 && (
+          <section className="tournament-history lab-panel lab-panel--wide">
+            <div className="panel-heading">
+              <strong>Hand history</strong>
+              <button className="secondary-button" type="button" onClick={exportHandHistory}>Export .txt</button>
+            </div>
+            <div className="tournament-hand-list">
+              {[...handHistory].reverse().slice(0, 12).map((hand) => (
+                <details className="tournament-hand" key={hand.id}>
+                  <summary>
+                    <span>Hand {hand.handNumber} · {hand.tableId}</span>
+                    <strong>{hand.winners.map((winner) => winner.name).join(", ") || "Complete"}</strong>
+                    <small>{hand.players.length} players · {hand.actions.length} actions</small>
+                  </summary>
+                  <div className="tournament-hand-body">
+                    <div className="tournament-hand-meta">
+                      <span>Level {hand.level}</span>
+                      <span>{hand.smallBlind}/{hand.bigBlind}/{hand.ante}</span>
+                      <span>{hand.finalBoard.map((card) => `${card.rank}${card.suit}`).join(" ")}</span>
+                    </div>
+                    <pre>{tournamentHistoryToText(hand)}</pre>
+                  </div>
+                </details>
+              ))}
             </div>
           </section>
         )}

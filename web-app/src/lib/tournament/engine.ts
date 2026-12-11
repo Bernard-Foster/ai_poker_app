@@ -64,6 +64,7 @@ export type TournamentSnapshot = {
   }>;
   lastAction: string | null;
   handComplete: boolean;
+  handHistoryCount?: number;
 };
 
 export type TournamentOptions = {

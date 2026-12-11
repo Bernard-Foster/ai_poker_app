@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:reviews": "tsx src/lib/reviews/branch-smoke.ts && tsx src/lib/reviews/range-heatmap-smoke.ts",
-    "test:tournaments": "tsx src/lib/bots/policy-smoke.ts && tsx src/lib/tournament/engine-smoke.ts && tsx src/lib/tournament/structured-engine-smoke.ts && tsx src/lib/tournament/structured-engine-stress.ts"
+    "test:tournaments": "tsx src/lib/bots/policy-smoke.ts && tsx src/lib/tournament/engine-smoke.ts && tsx src/lib/tournament/structured-engine-smoke.ts && tsx src/lib/tournament/history-parser-smoke.ts && tsx src/lib/tournament/structured-engine-stress.ts"
   },
   "dependencies": {
     "lucide-react": "^1.88.0",

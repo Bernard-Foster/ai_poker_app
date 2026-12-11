@@ -1,0 +1,176 @@
+import type {
+  PublicCard,
+} from "@/lib/tournament/engine";
+import type {
+  TournamentHandHistory,
+  TournamentHistoryAction,
+  TournamentHistoryPlayer,
+  TournamentStreet,
+} from "@/lib/tournament/history";
+
+export type TournamentImportResult = {
+  hands: TournamentHandHistory[];
+  errors: string[];
+  ignoredHands: number;
+};
+
+const streets = new Set<TournamentStreet>([
+  "preflop",
+  "flop",
+  "turn",
+  "river",
+]);
+
+function parseCard(value: string): PublicCard | null {
+  const match = value.trim().match(/^([2-9TJQKA])([shdc])$/);
+  if (!match) return null;
+  return { rank: match[1], suit: match[2] };
+}
+
+function parseCards(value: string) {
+  const tokens = value.trim().split(/\s+/).filter(Boolean);
+  const cards = tokens.flatMap((token) => {
+    const matches = token.match(/[2-9TJQKA][shdc]/g) ?? [];
+    return matches.map(parseCard).filter((card): card is PublicCard => !!card);
+  });
+  return cards;
+}
+
+function parseHand(lines: string[], importIndex: number) {
+  const header = lines[0]?.match(/^RiverLab Hand #(\d+)-(.+)$/);
+  if (!header) throw new Error(`Hand ${importIndex + 1}: invalid RiverLab header.`);
+
+  const tableLine = lines.find((line) => line.startsWith("Table "));
+  const tableMatch = tableLine?.match(/^Table (.+) \| Level (\d+) \| (\d+)\/(\d+) ante (\d+)$/);
+  if (!tableMatch) throw new Error(`Hand ${header[1]}: invalid table metadata.`);
+
+  const buttonLine = lines.find((line) => line.startsWith("Button: Seat "));
+  const buttonSeat = buttonLine?.match(/Seat (\d+)/)?.[1];
+  if (!buttonSeat) throw new Error(`Hand ${header[1]}: missing button.`);
+
+  const players: TournamentHistoryPlayer[] = [];
+  for (const line of lines) {
+    const match = line.match(/^Seat (\d+): (.+) \((\d+) chips\)(?: \[([2-9TJQKAshdc]+)\])?$/);
+    if (!match) continue;
+    const holeCards = match[4] ? parseCards(match[4]) : undefined;
+    players.push({
+      seat: Number(match[1]) - 1,
+      name: match[2],
+      isHero: match[2] === "You" || !!holeCards?.length,
+      startingStack: Number(match[3]),
+      holeCards,
+      entryNumber: 1,
+    });
+  }
+  if (!players.some((player) => player.isHero)) {
+    throw new Error(`Hand ${header[1]}: Hero cards are missing.`);
+  }
+
+  const actions: TournamentHistoryAction[] = [];
+  let currentStreet: TournamentStreet = "preflop";
+  let finalBoard: PublicCard[] = [];
+  const winners: TournamentHandHistory["winners"] = [];
+
+  for (const line of lines) {
+    const deal = line.match(/^\*\*\* (PREFLOP|FLOP|TURN|RIVER)(.*) \*\*\*$/i);
+    if (deal) {
+      const street = deal[1].toLowerCase() as TournamentStreet;
+      if (!streets.has(street)) continue;
+      currentStreet = street;
+      const board = parseCards(deal[2].trim());
+      if (board.length > 0) finalBoard = board;
+      actions.push({
+        sequence: actions.length + 1,
+        street,
+        type: "deal",
+        board,
+      });
+      continue;
+    }
+    if (line === "*** SHOWDOWN ***") {
+      actions.push({
+        sequence: actions.length + 1,
+        street: "river",
+        type: "showdown",
+        board: finalBoard,
+      });
+      continue;
+    }
+    const action = line.match(/^(.+): (fold|check|call|bet|raise)(?: (\d+))?$/i);
+    if (action) {
+      const player = action[1];
+      const seat = players.find((candidate) => candidate.name === player)?.seat;
+      actions.push({
+        sequence: actions.length + 1,
+        street: currentStreet,
+        type: action[2].toLowerCase() as TournamentHistoryAction["type"],
+        seat,
+        player,
+        amount: action[3] ? Number(action[3]) : undefined,
+      });
+      continue;
+    }
+    const winner = line.match(/^(.+) wins (\d+)$/);
+    if (winner) {
+      const seat = players.find((player) => player.name === winner[1])?.seat;
+      if (seat !== undefined) {
+        winners.push({
+          seat,
+          name: winner[1],
+          amountWon: Number(winner[2]),
+        });
+      }
+    }
+  }
+
+  if (finalBoard.length < 3 && finalBoard.length !== 0) {
+    throw new Error(`Hand ${header[1]}: incomplete board.`);
+  }
+  return {
+    id: `import-${header[1]}-${importIndex}`,
+    tournamentId: "imported-riverlab-history",
+    tableId: tableMatch[1],
+    handNumber: Number(header[1]),
+    level: Number(tableMatch[2]),
+    buttonSeat: Number(buttonSeat) - 1,
+    smallBlind: Number(tableMatch[3]),
+    bigBlind: Number(tableMatch[4]),
+    ante: Number(tableMatch[5]),
+    startedAt: "",
+    completedAt: "",
+    players,
+    actions,
+    finalBoard,
+    winners,
+  } satisfies TournamentHandHistory;
+}
+
+export function parseRiverLabHistory(text: string): TournamentImportResult {
+  const normalized = text.replace(/\r\n/g, "\n").trim();
+  if (!normalized) return { hands: [], errors: ["The file is empty."], ignoredHands: 0 };
+  const starts = [...normalized.matchAll(/^RiverLab Hand #/gm)].map((match) => match.index ?? 0);
+  if (starts.length === 0) {
+    return {
+      hands: [],
+      errors: ["No RiverLab hand histories were found. Export hands from Tournament Lab first."],
+      ignoredHands: 0,
+    };
+  }
+
+  const hands: TournamentHandHistory[] = [];
+  const errors: string[] = [];
+  starts.forEach((start, index) => {
+    const end = starts[index + 1] ?? normalized.length;
+    const lines = normalized.slice(start, end).split("\n").map((line) => line.trim()).filter(Boolean);
+    try {
+      hands.push(parseHand(lines, index));
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : `Hand ${index + 1}: parse failed.`);
+    }
+  });
+  return {
+    hands,
+    errors,
+    ignoredHands: starts.length - hands.length,
+  };
+}

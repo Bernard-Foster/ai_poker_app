@@ -13,6 +13,10 @@ import {
   type TournamentPreset,
 } from "@/lib/tournament/structures";
 import type {
+  TournamentHandHistory,
+  TournamentHistoryAction,
+} from "@/lib/tournament/history";
+import type {
   PublicCard,
   TournamentAction,
   TournamentOptions,
@@ -76,6 +80,8 @@ export class StructuredTournamentEngine {
   private breakEndsAt: number | null = null;
   private lastAction: string | null = null;
   private handComplete = false;
+  private activeHistories = new Map<string, TournamentHandHistory>();
+  private completedHistories: TournamentHandHistory[] = [];
   private status: "lobby" | "running" | "complete" = "lobby";
 
   constructor(options: StructuredTournamentOptions, now = Date.now()) {
@@ -112,7 +118,21 @@ export class StructuredTournamentEngine {
         requested.maxAmount ?? requested.minAmount,
         Math.max(requested.minAmount, amount ?? requested.minAmount),
       );
+    const street = state.table.roundOfBetting();
+    const potBefore = this.livePot(state);
+    const stackBefore = state.table.seats()[this.heroSeat]?.stack ?? 0;
     state.table.actionTaken(action, actionAmount);
+    this.recordAction(state, {
+      sequence: 0,
+      street,
+      type: action,
+      seat: this.heroSeat,
+      player: "You",
+      amount: actionAmount ?? (action === "call" ? requested.minAmount : undefined),
+      potBefore,
+      stackBefore,
+      stackAfter: state.table.seats()[this.heroSeat]?.stack,
+    });
     this.lastAction = `You ${action}${actionAmount === undefined ? "" : ` ${actionAmount}`}`;
     this.advanceUntilHero(now);
   }
@@ -201,6 +221,7 @@ export class StructuredTournamentEngine {
         this.legalActions(displayState) : [],
       lastAction: this.lastAction,
       handComplete: this.handComplete,
+      handHistoryCount: this.completedHistories.length,
     };
   }
 
@@ -309,6 +330,7 @@ export class StructuredTournamentEngine {
         0,
       );
       state.table.startHand(state.button);
+      this.beginHandHistory(state, now);
     }
     this.lastAction = reentered > 0 ?
       `Hand ${this.handNumber} started · ${reentered} bot re-entries` :
@@ -355,6 +377,7 @@ export class StructuredTournamentEngine {
           this.completeShowdown(state);
         } else {
           state.table.endBettingRound();
+          this.recordBoardDeal(state);
         }
       }
     }
@@ -389,7 +412,21 @@ export class StructuredTournamentEngine {
       minimumBet: legal.chipRange?.min ?? table.forcedBets().bigBlind,
       maximumBet: legal.chipRange?.max ?? seatState?.stack ?? 0,
     }, this.random);
+    const street = table.roundOfBetting();
+    const potBefore = this.livePot(state);
+    const stackBefore = seatState?.stack ?? 0;
     table.actionTaken(decision.action, decision.amount);
+    this.recordAction(state, {
+      sequence: 0,
+      street,
+      type: decision.action,
+      seat,
+      player: state.names[seat],
+      amount: decision.amount ?? (decision.action === "call" ? legal.chipRange?.min : undefined),
+      potBefore,
+      stackBefore,
+      stackAfter: table.seats()[seat]?.stack,
+    });
     if (announce) {
       this.lastAction = `${state.names[seat]} ${decision.action}${
         decision.amount === undefined ? "" : ` ${decision.amount}`
@@ -414,6 +451,7 @@ export class StructuredTournamentEngine {
       return;
     }
     state.table.endBettingRound();
+    this.recordBoardDeal(state);
   }
 
   private completeShowdown(state: LiveTable) {
@@ -421,13 +459,144 @@ export class StructuredTournamentEngine {
       size: pot.size,
       eligiblePlayers: [...pot.eligiblePlayers],
     }));
+    const beforeShowdown = (state.table.seats() as Array<{
+      totalChips: number;
+    } | null>).map((seat) => seat?.totalChips ?? 0);
+    const finalBoard = state.table.communityCards().map(cardToPublic);
     state.table.showdown();
+    const winners = state.table.winners();
     state.table = this.reconcileShowdown(
       state.table,
       state.handStartChips,
       pots,
     );
+    this.finishHandHistory(state, beforeShowdown, winners, finalBoard);
     this.removeBustedSeats(state);
+  }
+
+  history() {
+    return structuredClone(this.completedHistories);
+  }
+
+  private beginHandHistory(state: LiveTable, now: number) {
+    const seats = state.table.seats() as Array<{
+      stack: number;
+      totalChips: number;
+    } | null>;
+    const holeCards = state.table.holeCards();
+    const history: TournamentHandHistory = {
+      id: `${this.id}-${this.handNumber}-${state.id}`,
+      tournamentId: this.id,
+      tableId: state.id,
+      handNumber: this.handNumber,
+      level: this.level,
+      buttonSeat: state.button,
+      smallBlind: this.currentLevel().smallBlind,
+      bigBlind: this.currentLevel().bigBlind,
+      ante: this.currentLevel().ante,
+      startedAt: new Date(now).toISOString(),
+      players: seats.map((seat, seatIndex) => ({
+        seat: seatIndex,
+        name: state.names[seatIndex] ?? `Bot ${seatIndex + 1}`,
+        isHero: state.id === this.heroTableId && seatIndex === this.heroSeat,
+        templateId: state.templates[seatIndex]?.id,
+        botType: state.templates[seatIndex]?.name,
+        startingStack: state.handStartChips > 0 ?
+          (seat?.totalChips ?? 0) : (seat?.stack ?? 0),
+        holeCards: (holeCards[seatIndex] ?? []).map(cardToPublic),
+        entryNumber: state.entryCounts[seatIndex] ?? 1,
+      })),
+      actions: [],
+      finalBoard: [],
+      winners: [],
+    };
+    seats.forEach((seat, seatIndex) => {
+      if (!seat) return;
+      const posted = seat.totalChips - seat.stack;
+      if (posted <= 0) return;
+      this.appendHistoryAction(history, {
+        sequence: 0,
+        street: "preflop",
+        type: "post",
+        seat: seatIndex,
+        player: state.names[seatIndex],
+        amount: posted,
+        potBefore: 0,
+        stackBefore: seat.totalChips,
+        stackAfter: seat.stack,
+      });
+    });
+    this.activeHistories.set(state.id, history);
+  }
+
+  private recordAction(
+    state: LiveTable,
+    action: TournamentHistoryAction,
+  ) {
+    const history = this.activeHistories.get(state.id);
+    if (history) this.appendHistoryAction(history, action);
+  }
+
+  private recordBoardDeal(state: LiveTable) {
+    const history = this.activeHistories.get(state.id);
+    if (!history) return;
+    const board = state.table.communityCards().map(cardToPublic);
+    if (board.length <= history.finalBoard.length) return;
+    const street = state.table.roundOfBetting();
+    history.finalBoard = board;
+    this.appendHistoryAction(history, {
+      sequence: 0,
+      street,
+      type: "deal",
+      board,
+    });
+  }
+
+  private finishHandHistory(
+    state: LiveTable,
+    beforeShowdown: number[],
+    winnerGroups: ReturnType<InstanceType<typeof Table>["winners"]>,
+    finalBoard: PublicCard[],
+  ) {
+    const history = this.activeHistories.get(state.id);
+    if (!history) return;
+    const finalSeats = (state.table.seats() as Array<{
+      totalChips: number;
+    } | null>);
+    history.completedAt = new Date().toISOString();
+    history.finalBoard = finalBoard;
+    history.players = history.players.map((player) => ({
+      ...player,
+      endingStack: finalSeats[player.seat]?.totalChips ?? 0,
+    }));
+    const winningSeats = new Set(
+      winnerGroups.flat().map((winner) => winner[0]),
+    );
+    history.winners = [...winningSeats].map((seat) => ({
+      seat,
+      name: state.names[seat] ?? `Bot ${seat + 1}`,
+      amountWon: Math.max(0,
+        (finalSeats[seat]?.totalChips ?? 0) - (beforeShowdown[seat] ?? 0),
+      ),
+    })).filter((winner) => winner.amountWon > 0);
+    this.appendHistoryAction(history, {
+      sequence: 0,
+      street: "river",
+      type: "showdown",
+      board: history.finalBoard,
+    });
+    this.completedHistories.push(history);
+    this.activeHistories.delete(state.id);
+  }
+
+  private appendHistoryAction(
+    history: TournamentHandHistory,
+    action: TournamentHistoryAction,
+  ) {
+    history.actions.push({
+      ...action,
+      sequence: history.actions.length + 1,
+    });
   }
 
   private legalActions(state: LiveTable) {

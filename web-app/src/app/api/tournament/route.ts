@@ -69,7 +69,8 @@ function errorResponse(error: unknown, status = 400) {
 }
 
 export function GET(request: Request) {
-  const tournamentId = new URL(request.url).searchParams.get("tournamentId");
+  const url = new URL(request.url);
+  const tournamentId = url.searchParams.get("tournamentId");
   if (!tournamentId) {
     return NextResponse.json(
       { error: "TOURNAMENT_ID_REQUIRED" },
@@ -82,6 +83,10 @@ export function GET(request: Request) {
     return NextResponse.json({ error: "TOURNAMENT_NOT_FOUND" }, { status: 404 });
   }
 
+  if (url.searchParams.get("history") === "true") {
+    const history = "history" in tournament ? tournament.history() : [];
+    return NextResponse.json({ history });
+  }
   return NextResponse.json({ tournament: tournament.snapshot() });
 }
 

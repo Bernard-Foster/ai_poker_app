@@ -1349,7 +1349,7 @@ a:focus-visible {
   font-size: 12px;
 }
 
-.lab-grid--running > :not(.live-tournament) {
+.lab-grid--running > :not(.live-tournament):not(.tournament-history) {
   display: none;
 }
 
@@ -1474,6 +1474,72 @@ a:focus-visible {
 .live-tournament {
   padding: 0;
   overflow: hidden;
+}
+
+.tournament-history .panel-heading {
+  margin-bottom: 10px;
+}
+
+.tournament-hand-list {
+  display: grid;
+  gap: 7px;
+}
+
+.tournament-hand {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fbfcfa;
+}
+
+.tournament-hand summary {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 11px;
+}
+
+.tournament-hand summary::-webkit-details-marker {
+  display: none;
+}
+
+.tournament-hand summary small {
+  color: var(--muted);
+}
+
+.tournament-hand-body {
+  padding: 0 12px 12px;
+}
+
+.tournament-hand-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tournament-hand-meta span {
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.tournament-hand pre {
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 4px;
+  background: #102f29;
+  color: #e3eee9;
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: pre-wrap;
 }
 
 .live-tournament-header {

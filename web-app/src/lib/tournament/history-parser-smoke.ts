@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import {
+  tournamentHistoryToText,
+  type TournamentHandHistory,
+} from "@/lib/tournament/history";
+import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
+import { historyToReviewTemplates } from "@/lib/tournament/history-review";
+
+const hand: TournamentHandHistory = {
+  id: "round-trip-hand",
+  tournamentId: "tour-round-trip",
+  tableId: "table-1",
+  handNumber: 17,
+  level: 3,
+  buttonSeat: 1,
+  smallBlind: 200,
+  bigBlind: 400,
+  ante: 400,
+  startedAt: "2026-12-11T10:00:00.000Z",
+  completedAt: "2026-12-11T10:01:00.000Z",
+  players: [
+    {
+      seat: 0,
+      name: "You",
+      isHero: true,
+      startingStack: 8_000,
+      endingStack: 8_600,
+      holeCards: [{ rank: "Q", suit: "s" }, { rank: "Q", suit: "d" }],
+      entryNumber: 1,
+    },
+    {
+      seat: 1,
+      name: "Bot 1",
+      isHero: false,
+      startingStack: 7_500,
+      endingStack: 6_900,
+      entryNumber: 1,
+    },
+  ],
+  actions: [
+    { sequence: 1, street: "preflop", type: "post", seat: 0, player: "You", amount: 400 },
+    { sequence: 2, street: "preflop", type: "raise", seat: 1, player: "Bot 1", amount: 1_000 },
+    { sequence: 3, street: "preflop", type: "call", seat: 0, player: "You", amount: 1_000 },
+    { sequence: 4, street: "flop", type: "deal", board: [{ rank: "A", suit: "c" }, { rank: "7", suit: "h" }, { rank: "2", suit: "d" }] },
+    { sequence: 5, street: "flop", type: "check", seat: 0, player: "You" },
+    { sequence: 6, street: "flop", type: "bet", seat: 1, player: "Bot 1", amount: 800 },
+    { sequence: 7, street: "flop", type: "call", seat: 0, player: "You", amount: 800 },
+    { sequence: 8, street: "turn", type: "deal", board: [{ rank: "A", suit: "c" }, { rank: "7", suit: "h" }, { rank: "2", suit: "d" }, { rank: "5", suit: "s" }] },
+    { sequence: 9, street: "turn", type: "check", seat: 0, player: "You" },
+    { sequence: 10, street: "turn", type: "check", seat: 1, player: "Bot 1" },
+    { sequence: 11, street: "river", type: "deal", board: [{ rank: "A", suit: "c" }, { rank: "7", suit: "h" }, { rank: "2", suit: "d" }, { rank: "5", suit: "s" }, { rank: "Q", suit: "c" }] },
+    { sequence: 12, street: "river", type: "bet", seat: 0, player: "You", amount: 1_200 },
+    { sequence: 13, street: "river", type: "fold", seat: 1, player: "Bot 1" },
+    { sequence: 14, street: "river", type: "showdown", board: [{ rank: "A", suit: "c" }, { rank: "7", suit: "h" }, { rank: "2", suit: "d" }, { rank: "5", suit: "s" }, { rank: "Q", suit: "c" }] },
+  ],
+  finalBoard: [{ rank: "A", suit: "c" }, { rank: "7", suit: "h" }, { rank: "2", suit: "d" }, { rank: "5", suit: "s" }, { rank: "Q", suit: "c" }],
+  winners: [{ seat: 0, name: "You", amountWon: 3_200 }],
+};
+
+const text = `${tournamentHistoryToText(hand)}\n\n${tournamentHistoryToText(hand)}`;
+const parsed = parseRiverLabHistory(text);
+assert.equal(parsed.errors.length, 0);
+assert.equal(parsed.hands.length, 2);
+assert.equal(parsed.hands[0].handNumber, 17);
+assert.equal(parsed.hands[0].players.length, 2);
+assert.equal(parsed.hands[0].players[0].holeCards?.length, 2);
+assert.equal(parsed.hands[0].finalBoard.length, 5);
+assert(parsed.hands[0].actions.some((action) => action.type === "raise"));
+
+const reviews = historyToReviewTemplates(parsed.hands);
+assert.equal(reviews.errors.length, 0);
+assert.equal(reviews.templates.length, 2);
+assert.equal(reviews.templates[0].street, "River");
+assert.equal(reviews.templates[0].heroCards.length, 2);
+assert.equal(reviews.templates[0].board.length, 5);
+
+const invalid = parseRiverLabHistory("not a RiverLab file");
+assert.equal(invalid.hands.length, 0);
+assert(invalid.errors.length > 0);
+
+console.log("RiverLab history parser smoke test passed.");

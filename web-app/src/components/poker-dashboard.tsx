@@ -487,7 +487,7 @@ function ReviewWorkspace({
   };
 
   return (
-    <div className="dashboard-grid">
+    <div className={`dashboard-grid ${importedFile ? "dashboard-grid--imported" : ""}`}>
       <section className="content-column">
         <div className="section-heading">
           <div>
@@ -626,7 +626,60 @@ function ReviewWorkspace({
           </div>
         </div>
 
-        <div className="decision-panel">
+        {scenario.result && activeDecision.street === scenario.street && (
+          <section className="hand-result review-hand-result" aria-label="Imported hand result">
+            <div className="hand-result-heading">
+              <div>
+                <span className="eyebrow">Completed hand</span>
+                <h4>{scenario.result.showdown ? "Showdown result" : "Pot awarded"}</h4>
+              </div>
+              <strong>{scenario.result.totalPot.toLocaleString()} pot</strong>
+            </div>
+            <p className="hand-result-summary">
+              {scenario.result.winners.map((winner) =>
+                `${winner.name} won ${winner.amountWon.toLocaleString()}${winner.handName ? ` with ${winner.handName}` : ""}`,
+              ).join("; ") || "No winner data was included in this export."}
+            </p>
+            {scenario.result.board.length > 0 && (
+              <div className="hand-result-board" aria-label="Final community cards">
+                <span>Board</span>
+                <div>
+                  {scenario.result.board.map((card) => (
+                    <PokerCard key={`${card.rank}${card.suit}`} {...card} />
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="hand-result-players">
+              {scenario.result.players.map((player) => {
+                const winner = scenario.result?.winners.find((candidate) =>
+                  candidate.seat === player.seat,
+                );
+                return (
+                  <div className={`hand-result-player ${winner ? "hand-result-player--winner" : ""} ${player.folded ? "hand-result-player--folded" : ""}`} key={player.seat}>
+                    <strong>{player.name}</strong>
+                    <span>{player.folded
+                      ? "Folded"
+                      : winner
+                        ? `Winner${player.handName ? ` · ${player.handName}` : ""}`
+                        : player.handName
+                          ? `Showed ${player.handName}`
+                          : scenario.result?.showdown
+                            ? "Reached showdown"
+                            : "Active at pot award"}</span>
+                    {player.holeCards.length === 2 && !player.folded ? (
+                      <div className="result-hole-cards" aria-label={`${player.name} shown cards`}>
+                        {player.holeCards.map((card) => <PokerCard key={`${card.rank}${card.suit}`} {...card} />)}
+                      </div>
+                    ) : !player.folded ? <small>Cards not included in export</small> : null}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {!importedFile && <div className="decision-panel">
           <div className="decision-copy">
             <span className="eyebrow">Decision point · {activeDecision.street}</span>
             <h3>{activeDecision.prompt}</h3>
@@ -661,10 +714,10 @@ function ReviewWorkspace({
               )}
             </div>
           )}
-        </div>
+        </div>}
       </section>
 
-      <aside className="right-column">
+      {!importedFile && <aside className="right-column">
         <section className="coach-panel">
           <div className="coach-title">
             <span className="coach-icon"><Sparkles size={17} /></span>
@@ -729,7 +782,7 @@ function ReviewWorkspace({
           <div><span>Next drill</span><strong>River bluff catching</strong><small>8 min · 10 decisions</small></div>
           <ChevronRight size={17} />
         </section>
-      </aside>
+      </aside>}
     </div>
   );
 }

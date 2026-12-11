@@ -30,6 +30,25 @@ export type ReviewDecision = {
   };
 };
 
+export type ReviewHandResult = {
+  totalPot: number;
+  showdown: boolean;
+  board: ReviewCard[];
+  winners: Array<{
+    seat: number;
+    name: string;
+    amountWon: number;
+    handName?: string;
+  }>;
+  players: Array<{
+    seat: number;
+    name: string;
+    folded: boolean;
+    holeCards: ReviewCard[];
+    handName?: string;
+  }>;
+};
+
 export type ReviewRange = {
   summary: string;
   source: string;
@@ -57,6 +76,7 @@ export type ReviewTemplate = {
   effectiveStack: number;
   heroStack: number;
   decisions: Partial<Record<ReviewStreet, ReviewDecision>>;
+  result?: ReviewHandResult;
   range: ReviewRange;
   practiceFocus: string;
   branchGraph?: PracticeGraph;

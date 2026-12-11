@@ -593,7 +593,12 @@ export class StructuredTournamentEngine {
       ...player,
       endingStack: finalSeats[player.seat]?.totalChips ?? 0,
     }));
-    const showdownWinnerSeats = winnerGroups.flat().map((winner) => winner[0]);
+    const showdownWinners = winnerGroups.flat();
+    const showdownWinnerSeats = showdownWinners.map((winner) => winner[0]);
+    const rankingBySeat = new Map(showdownWinners.map((winner) => [
+      winner[0],
+      handRankingName(winner[1].ranking),
+    ]));
     const fallbackWinner = history.players.find((player) =>
       !state.foldedSeats.has(player.seat) && finalSeats[player.seat],
     );
@@ -607,7 +612,12 @@ export class StructuredTournamentEngine {
       amountWon: Math.max(0,
         (finalSeats[seat]?.totalChips ?? 0) - (beforeShowdown[seat] ?? 0),
       ),
+      handName: rankingBySeat.get(seat),
     })).filter((winner) => winner.amountWon > 0 || showdownWinnerSeats.length === 0);
+    history.totalPot = history.winners.reduce(
+      (total, winner) => total + winner.amountWon,
+      0,
+    );
     if (showdownWinnerSeats.length > 0) {
       this.appendHistoryAction(history, {
         sequence: 0,
@@ -662,6 +672,7 @@ export class StructuredTournamentEngine {
       name: winner.name,
       amountWon: 0,
     }];
+    history.totalPot = 0;
     this.completedHistories.push(history);
     this.activeHistories.delete(state.id);
     this.lastHandResult = {

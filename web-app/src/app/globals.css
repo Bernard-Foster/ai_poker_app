@@ -340,6 +340,15 @@ a:focus-visible {
   gap: 14px;
 }
 
+.dashboard-grid--imported {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dashboard-grid--imported .content-column {
+  width: min(100%, 1_100px);
+  justify-self: center;
+}
+
 .section-heading,
 .view-heading,
 .panel-heading {
@@ -1781,6 +1790,14 @@ a:focus-visible {
   border-top: 1px solid var(--line);
 }
 
+.review-hand-result {
+  margin: 0 0 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+
 .hand-result-heading {
   display: flex;
   align-items: flex-start;
@@ -1896,6 +1913,19 @@ a:focus-visible {
 .result-hole-cards {
   display: flex;
   gap: 4px;
+}
+
+.review-hand-result .result-hole-cards .poker-card {
+  width: 28px;
+  height: 38px;
+  min-width: 28px;
+  font-size: 11px;
+}
+
+.hand-result-player > small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 8px;
 }
 
 .live-actions {

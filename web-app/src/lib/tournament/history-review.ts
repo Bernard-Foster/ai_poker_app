@@ -5,6 +5,7 @@ import type {
   ReviewStreet,
   ReviewTemplate,
 } from "@/lib/reviews/templates";
+import { evaluateMadeHand } from "@/lib/tournament/hand-results";
 
 function card(card: { rank: string; suit: string }): ReviewCard | null {
   const suit = {
@@ -58,6 +59,10 @@ export function historyToReviewTemplate(hand: TournamentHandHistory): ReviewTemp
       positions[(hand.players[index].seat - hand.buttonSeat + hand.players.length) % hand.players.length],
     ]),
   );
+  const totalPot = hand.totalPot ?? hand.winners.reduce(
+    (total, candidate) => total + candidate.amountWon,
+    0,
+  );
   const decisions = Object.fromEntries(availableStreets.map((reviewStreetName) => {
     const heroAction = [...hand.actions].reverse().find((action) =>
       action.player === hero.name &&
@@ -73,7 +78,12 @@ export function historyToReviewTemplate(hand: TournamentHandHistory): ReviewTemp
     const streetActions = hand.actions.filter((action) =>
       reviewStreet(action.street) === reviewStreetName,
     );
-    const pot = Math.max(0, ...streetActions.map((action) => action.potBefore ?? 0));
+    const recordedPots = streetActions.flatMap((action) =>
+      action.potBefore === undefined ? [] : [action.potBefore],
+    );
+    const pot = recordedPots.length > 0
+      ? Math.max(0, ...recordedPots)
+      : reviewStreetName === street ? totalPot : 0;
     return [reviewStreetName, {
       pot,
       amountToCall: heroAction?.type === "call" ? heroAction.amount ?? 0 : 0,
@@ -117,6 +127,30 @@ export function historyToReviewTemplate(hand: TournamentHandHistory): ReviewTemp
     effectiveStack: Math.min(...hand.players.map((player) => player.startingStack)),
     heroStack: hero?.startingStack ?? 0,
     decisions,
+    result: {
+      totalPot,
+      showdown: hand.actions.some((action) => action.type === "showdown"),
+      board,
+      winners: hand.winners.map((candidate) => ({
+        seat: candidate.seat,
+        name: candidate.name,
+        amountWon: candidate.amountWon,
+        handName: candidate.handName,
+      })),
+      players: hand.players.map((player) => ({
+        seat: player.seat,
+        name: player.name,
+        folded: hand.actions.some((action) =>
+          action.player === player.name && action.type === "fold",
+        ),
+        holeCards: (player.holeCards ?? []).map(card).filter(
+          (value): value is ReviewCard => value !== null,
+        ),
+        handName: player.showdownHandName ??
+          hand.winners.find((candidate) => candidate.seat === player.seat)?.handName ??
+          evaluateMadeHand(player.holeCards ?? [], hand.finalBoard) ?? undefined,
+      })),
+    },
     range: {
       summary: "Imported hand range has not been calculated yet.",
       source: "RiverLab hand history import",

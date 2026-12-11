@@ -65,6 +65,7 @@ function parseHand(lines: string[], importIndex: number) {
   const actions: TournamentHistoryAction[] = [];
   let currentStreet: TournamentStreet = "preflop";
   let finalBoard: PublicCard[] = [];
+  let totalPot: number | undefined;
   const winners: TournamentHandHistory["winners"] = [];
 
   for (const line of lines) {
@@ -92,7 +93,21 @@ function parseHand(lines: string[], importIndex: number) {
       });
       continue;
     }
-    const action = line.match(/^(.+): (fold|check|call|bet|raise)(?: (\d+))?$/i);
+    const totalPotLine = line.match(/^Total pot: (\d+)$/);
+    if (totalPotLine) {
+      totalPot = Number(totalPotLine[1]);
+      continue;
+    }
+    const shownCards = line.match(/^(.+): shows ([2-9TJQKAshdc]+)(?: \(([^)]+)\))?$/);
+    if (shownCards) {
+      const player = players.find((candidate) => candidate.name === shownCards[1]);
+      if (player) {
+        player.holeCards = parseCards(shownCards[2]);
+        player.showdownHandName = shownCards[3];
+      }
+      continue;
+    }
+    const action = line.match(/^(.+): (fold|check|call|bet|raise)(?: (\d+))?(?: \[pot (\d+)\])?$/i);
     if (action) {
       const player = action[1];
       const seat = players.find((candidate) => candidate.name === player)?.seat;
@@ -103,10 +118,11 @@ function parseHand(lines: string[], importIndex: number) {
         seat,
         player,
         amount: action[3] ? Number(action[3]) : undefined,
+        potBefore: action[4] ? Number(action[4]) : undefined,
       });
       continue;
     }
-    const winner = line.match(/^(.+) wins (\d+)$/);
+    const winner = line.match(/^(.+) wins (\d+)(?: \(([^)]+)\))?$/);
     if (winner) {
       const seat = players.find((player) => player.name === winner[1])?.seat;
       if (seat !== undefined) {
@@ -114,6 +130,7 @@ function parseHand(lines: string[], importIndex: number) {
           seat,
           name: winner[1],
           amountWon: Number(winner[2]),
+          handName: winner[3],
         });
       }
     }
@@ -137,6 +154,10 @@ function parseHand(lines: string[], importIndex: number) {
     players,
     actions,
     finalBoard,
+    totalPot: totalPot ?? winners.reduce(
+      (total, winner) => total + winner.amountWon,
+      0,
+    ),
     winners,
   } satisfies TournamentHandHistory;
 }

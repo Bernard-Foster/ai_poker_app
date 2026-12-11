@@ -11,6 +11,7 @@ export type TournamentHistoryPlayer = {
   startingStack: number;
   endingStack?: number;
   holeCards?: PublicCard[];
+  showdownHandName?: string;
   entryNumber: number;
 };
 
@@ -42,10 +43,12 @@ export type TournamentHandHistory = {
   players: TournamentHistoryPlayer[];
   actions: TournamentHistoryAction[];
   finalBoard: PublicCard[];
+  totalPot?: number;
   winners: Array<{
     seat: number;
     name: string;
     amountWon: number;
+    handName?: string;
   }>;
 };
 
@@ -59,6 +62,11 @@ export function tournamentHistoryToText(hand: TournamentHandHistory) {
     const cards = player.holeCards?.map((card) => `${card.rank}${card.suit}`).join("") ?? "??";
     lines.push(`Seat ${player.seat + 1}: ${player.name} (${player.startingStack} chips)${player.isHero ? ` [${cards}]` : ""}`);
   });
+  const totalPot = hand.winners.reduce(
+    (total, winner) => total + winner.amountWon,
+    0,
+  );
+  if (totalPot > 0) lines.push(`Total pot: ${totalPot}`);
   let shownStreet: TournamentStreet | null = null;
   hand.actions.forEach((action) => {
     if (action.type === "deal" && action.street !== shownStreet) {
@@ -67,11 +75,24 @@ export function tournamentHistoryToText(hand: TournamentHandHistory) {
       return;
     }
     if (action.type === "post") return;
-    if (action.type === "showdown") lines.push("*** SHOWDOWN ***");
-    else lines.push(`${action.player}: ${action.type}${action.amount ? ` ${action.amount}` : ""}`);
+    if (action.type === "showdown") {
+      lines.push("*** SHOWDOWN ***");
+      hand.players.forEach((player) => {
+        const folded = hand.actions.some((candidate) =>
+          candidate.player === player.name && candidate.type === "fold",
+        );
+        if (folded || player.holeCards?.length !== 2) return;
+        const cards = player.holeCards.map((card) => `${card.rank}${card.suit}`).join("");
+        const handName = hand.winners.find((winner) => winner.seat === player.seat)?.handName;
+        lines.push(`${player.name}: shows ${cards}${handName ? ` (${handName})` : ""}`);
+      });
+      return;
+    }
+    const pot = action.potBefore !== undefined ? ` [pot ${action.potBefore}]` : "";
+    lines.push(`${action.player}: ${action.type}${action.amount ? ` ${action.amount}` : ""}${pot}`);
   });
   hand.winners.forEach((winner) => {
-    lines.push(`${winner.name} wins ${winner.amountWon}`);
+    lines.push(`${winner.name} wins ${winner.amountWon}${winner.handName ? ` (${winner.handName})` : ""}`);
   });
   return lines.join("\n");
 }

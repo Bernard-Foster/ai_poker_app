@@ -35,7 +35,7 @@ const heroActionSchema = z.object({
   action: z.literal("act"),
   tournamentId: z.string().min(1),
   pokerAction: z.enum(["fold", "check", "call", "bet", "raise"]),
-  amount: z.number().int().positive().optional(),
+  amount: z.number().int().nonnegative().optional(),
 });
 
 const nextSchema = z.object({

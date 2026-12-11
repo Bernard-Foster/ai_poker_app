@@ -156,18 +156,18 @@ export function PokerDashboard() {
           })}
 
           <p className="nav-label nav-label--spaced">Workspace</p>
-          <button className="nav-item" type="button">
+          <button className={`nav-item ${view === "tournament" ? "nav-item--active" : ""}`} type="button" onClick={() => navigate("tournament")}>
             <Bot size={18} />
             <span>Bot profiles</span>
           </button>
-          <button className="nav-item" type="button">
+          <button className={`nav-item ${view === "dojo" ? "nav-item--active" : ""}`} type="button" onClick={() => navigate("dojo")}>
             <BarChart3 size={18} />
             <span>Progress</span>
           </button>
         </nav>
 
         <div className="sidebar-bottom">
-          <button className="nav-item" type="button">
+          <button className="nav-item" type="button" onClick={() => navigate("review")}>
             <CircleHelp size={18} />
             <span>Help center</span>
           </button>
@@ -831,6 +831,9 @@ function TournamentView() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.message ?? body.error);
       setRun(body.tournament as TournamentSnapshot);
+      setTournamentError(null);
+    } catch (error) {
+      setTournamentError(error instanceof Error ? error.message : "Tournament action failed.");
     } finally {
       setTournamentBusy(false);
     }
@@ -847,6 +850,9 @@ function TournamentView() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.message ?? body.error);
       setRun(body.tournament as TournamentSnapshot);
+      setTournamentError(null);
+    } catch (error) {
+      setTournamentError(error instanceof Error ? error.message : "Could not deal the next hand.");
     } finally {
       setTournamentBusy(false);
     }
@@ -963,15 +969,74 @@ function TournamentView() {
             <div className="live-table-status"><span>{run.lastAction ?? "Waiting for action"}</span><strong>{run.handComplete ? "Hand complete" : run.awaitingHero ? "Your action" : "Bots acting"}</strong></div>
             <div className="live-players">
               {run.players.map((player) => (
-                <div className={`live-player ${player.isHero ? "live-player--hero" : ""} ${player.eliminated ? "live-player--out" : ""}`} key={player.seat}>
+                <div className={`live-player ${player.isHero ? "live-player--hero" : ""} ${player.folded ? "live-player--folded" : ""} ${player.eliminated ? "live-player--out" : ""}`} key={player.seat}>
                   <div className="live-player-heading"><span>{player.isHero ? "You" : player.name}</span>{run.buttonSeat === player.seat && <span className="dealer-button" title="Dealer button" aria-label="Dealer button">D</span>}</div>
                   <strong>{player.stack}</strong>
-                  <small>{player.contribution ? `Bet ${player.contribution}` : player.eliminated ? "Out" : `Seat ${player.seat + 1}`}</small>
+                  <small>{player.eliminated ? "Out" : player.folded ? "Folded this hand" : player.contribution ? `Bet ${player.contribution}` : `Seat ${player.seat + 1}`}</small>
+                  {player.folded && <span className="live-player-folded">Folded</span>}
                   {!player.isHero && player.botType && <span className="live-player-type">{player.botType}</span>}
-                  {player.cards && <div className="mini-hole-cards">{player.cards.map((card) => <span key={`${card.rank}${card.suit}`}>{card.rank}{card.suit.toUpperCase()}</span>)}</div>}
+                  {(player.isHero || run.handResult?.reason === "showdown") && player.cards ? (
+                    <div className="mini-hole-cards">{player.cards.map((card) => <span key={`${card.rank}${card.suit}`}>{card.rank}{card.suit.toUpperCase()}</span>)}</div>
+                  ) : !player.isHero && !player.folded && !player.eliminated && (
+                    <div className="mini-hole-cards mini-hole-cards--hidden" aria-label={`${player.name} has two hidden cards`}>
+                      <span aria-hidden="true" />
+                      <span aria-hidden="true" />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
+            {run.handComplete && run.handResult && (
+              <section className="hand-result" aria-label="Completed hand result">
+                <div className="hand-result-heading">
+                  <div>
+                    <span className="eyebrow">{run.handResult.reason === "showdown" ? "Showdown result" : "Pot awarded"}</span>
+                    <h4>
+                      {run.handResult.winners.map((winner) => winner.name).join(" and ")} {run.handResult.winners.length > 1 ? "win" : "wins"}
+                    </h4>
+                  </div>
+                  <strong>{run.handResult.reason === "showdown" ? "Showdown" : "Uncontested"}</strong>
+                </div>
+                <p className="hand-result-summary">
+                  {run.handResult.reason === "showdown"
+                    ? run.handResult.winners.map((winner) => `${winner.name}${winner.handName ? ` made ${winner.handName}` : " had the winning hand"}${winner.amountWon ? ` and won ${winner.amountWon} chips` : ""}`).join("; ")
+                    : `${run.handResult.winners.map((winner) => winner.name).join(" and ")} won because every remaining opponent folded.`}
+                </p>
+                {run.handResult.board.length > 0 && (
+                  <div className="hand-result-board" aria-label="Community cards at hand completion">
+                    <span>Board</span>
+                    <div>
+                      {run.handResult.board.map((card) => (
+                        <span className="mini-card mini-card--result" key={`${card.rank}${card.suit}`}>
+                          {card.rank}<i>{card.suit.toUpperCase()}</i>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="hand-result-players">
+                  {run.handResult.players.map((player) => {
+                    const winnerNames = run.handResult?.winners.map((winner) => winner.name).join(" and ");
+                    const outcome = player.winner
+                      ? player.handName ? `Made ${player.handName} and won` : "Won the pot"
+                      : player.folded
+                        ? `Folded to ${winnerNames}`
+                        : player.handName ? `Made ${player.handName}` : "Revealed at showdown";
+                    return (
+                      <div className={`hand-result-player ${player.winner ? "hand-result-player--winner" : ""} ${player.folded ? "hand-result-player--folded" : ""}`} key={player.seat}>
+                        <strong>{player.isHero ? "You" : player.name}</strong>
+                        <span>{outcome}</span>
+                        {run.handResult?.reason === "showdown" && player.holeCards.length === 2 && !player.folded && (
+                          <div className="result-hole-cards" aria-label={`${player.name} hole cards`}>
+                            {player.holeCards.map((card) => <span key={`${card.rank}${card.suit}`}>{card.rank}{card.suit.toUpperCase()}</span>)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
             <div className="live-actions">
               {run.status === "complete" ? (
                 <span className="tournament-complete">Tournament complete · One player remains</span>
@@ -980,7 +1045,7 @@ function TournamentView() {
               ) : run.awaitingHero ? (
                 run.legalActions.map((action) => (
                   <button className="decision-button" type="button" key={action.type} disabled={tournamentBusy} onClick={() => void takeTournamentAction(action.type, action.minAmount)}>
-                    {action.type === "call" ? `Call ${action.minAmount ?? 0}` : action.type === "bet" || action.type === "raise" ? `${action.type} ${action.minAmount ?? 0}` : action.type}
+                    {action.type === "call" ? (action.minAmount ? `Call ${action.minAmount}` : "Check") : action.type === "bet" || action.type === "raise" ? `${action.type} ${action.minAmount ?? 0}` : action.type}
                   </button>
                 ))
               ) : null}

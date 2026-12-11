@@ -19,9 +19,14 @@ import type {
 import type {
   PublicCard,
   TournamentAction,
+  TournamentHandResult,
   TournamentOptions,
   TournamentSnapshot,
 } from "@/lib/tournament/engine";
+import {
+  evaluateMadeHand,
+  handRankingName,
+} from "@/lib/tournament/hand-results";
 
 type LiveTable = {
   id: string;
@@ -31,6 +36,7 @@ type LiveTable = {
   entryCounts: number[];
   button: number;
   handStartChips: number;
+  foldedSeats: Set<number>;
 };
 
 type PlayerRecord = {
@@ -82,6 +88,7 @@ export class StructuredTournamentEngine {
   private handComplete = false;
   private activeHistories = new Map<string, TournamentHandHistory>();
   private completedHistories: TournamentHandHistory[] = [];
+  private lastHandResult: TournamentHandResult | null = null;
   private status: "lobby" | "running" | "complete" = "lobby";
 
   constructor(options: StructuredTournamentOptions, now = Date.now()) {
@@ -122,6 +129,7 @@ export class StructuredTournamentEngine {
     const potBefore = this.livePot(state);
     const stackBefore = state.table.seats()[this.heroSeat]?.stack ?? 0;
     state.table.actionTaken(action, actionAmount);
+    if (action === "fold") state.foldedSeats.add(this.heroSeat);
     this.recordAction(state, {
       sequence: 0,
       street,
@@ -185,6 +193,7 @@ export class StructuredTournamentEngine {
       stack: seat?.stack ?? 0,
       contribution: seat ? seat.totalChips - seat.stack : 0,
       active: seat !== null && seat.totalChips > 0,
+      folded: displayState.foldedSeats.has(seatIndex),
       eliminated: seat === null || seat.totalChips === 0,
       cards: ((displayState === heroState && seatIndex === this.heroSeat) ||
         this.handComplete) ? (holeCards[seatIndex] ?? []).map(cardToPublic) : null,
@@ -221,6 +230,7 @@ export class StructuredTournamentEngine {
         this.legalActions(displayState) : [],
       lastAction: this.lastAction,
       handComplete: this.handComplete,
+      handResult: this.lastHandResult,
       handHistoryCount: this.completedHistories.length,
     };
   }
@@ -286,6 +296,7 @@ export class StructuredTournamentEngine {
         entryCounts: group.map((record) => record.entryCount),
         button: -1,
         handStartChips: 0,
+        foldedSeats: new Set<number>(),
       };
     });
     if (!players.some((player) => player.isHero)) {
@@ -319,11 +330,13 @@ export class StructuredTournamentEngine {
     }
     this.handNumber += 1;
     this.handComplete = false;
+    this.lastHandResult = null;
     const blinds = this.currentLevel();
     for (const state of this.tables) {
       const active = this.activeSeats(state);
       if (active.length < 2) continue;
       state.button = this.nextButton(active, state.button);
+      state.foldedSeats.clear();
       state.table.setForcedBets(blinds);
       state.handStartChips = this.tableChips(state).reduce(
         (total, chips) => total + chips,
@@ -416,6 +429,7 @@ export class StructuredTournamentEngine {
     const potBefore = this.livePot(state);
     const stackBefore = seatState?.stack ?? 0;
     table.actionTaken(decision.action, decision.amount);
+    if (decision.action === "fold") state.foldedSeats.add(seat);
     this.recordAction(state, {
       sequence: 0,
       street,
@@ -437,7 +451,10 @@ export class StructuredTournamentEngine {
   private resolveRoundBoundaries(state: LiveTable) {
     const isHeroTable = state.id === this.heroTableId;
     if (!state.table.isHandInProgress()) {
-      if (isHeroTable) this.handComplete = true;
+      if (isHeroTable) {
+        this.finishUncontestedHand(state);
+        this.handComplete = true;
+      }
       return;
     }
     if (state.table.isBettingRoundInProgress()) return;
@@ -445,7 +462,9 @@ export class StructuredTournamentEngine {
       this.completeShowdown(state);
       if (isHeroTable) {
         this.handComplete = true;
-        this.lastAction = "Showdown complete";
+        this.lastAction = this.lastHandResult?.reason === "folded"
+          ? `${this.lastHandResult.winners.map((winner) => winner.name).join(" and ")} wins the pot`
+          : "Showdown complete";
         this.simulateBotOnlyTables();
       }
       return;
@@ -569,8 +588,13 @@ export class StructuredTournamentEngine {
       ...player,
       endingStack: finalSeats[player.seat]?.totalChips ?? 0,
     }));
+    const showdownWinnerSeats = winnerGroups.flat().map((winner) => winner[0]);
+    const fallbackWinner = history.players.find((player) =>
+      !state.foldedSeats.has(player.seat) && finalSeats[player.seat],
+    );
     const winningSeats = new Set(
-      winnerGroups.flat().map((winner) => winner[0]),
+      showdownWinnerSeats.length > 0 ? showdownWinnerSeats :
+        fallbackWinner ? [fallbackWinner.seat] : [],
     );
     history.winners = [...winningSeats].map((seat) => ({
       seat,
@@ -578,15 +602,82 @@ export class StructuredTournamentEngine {
       amountWon: Math.max(0,
         (finalSeats[seat]?.totalChips ?? 0) - (beforeShowdown[seat] ?? 0),
       ),
-    })).filter((winner) => winner.amountWon > 0);
-    this.appendHistoryAction(history, {
-      sequence: 0,
-      street: "river",
-      type: "showdown",
-      board: history.finalBoard,
-    });
+    })).filter((winner) => winner.amountWon > 0 || showdownWinnerSeats.length === 0);
+    if (showdownWinnerSeats.length > 0) {
+      this.appendHistoryAction(history, {
+        sequence: 0,
+        street: "river",
+        type: "showdown",
+        board: history.finalBoard,
+      });
+    }
     this.completedHistories.push(history);
     this.activeHistories.delete(state.id);
+    if (state.id === this.heroTableId) {
+      const rankingBySeat = new Map(
+        winnerGroups.flat().map((winner) => [
+          winner[0],
+          handRankingName(winner[1].ranking),
+        ]),
+      );
+      this.lastHandResult = {
+        handNumber: this.handNumber,
+        reason: showdownWinnerSeats.length > 0 ? "showdown" : "folded",
+        board: history.finalBoard,
+        winners: history.winners.map((winner) => ({
+          ...winner,
+          handName: rankingBySeat.get(winner.seat) ?? null,
+        })),
+        players: history.players.map((player) => ({
+          seat: player.seat,
+          name: player.name,
+          isHero: player.isHero,
+          folded: state.foldedSeats.has(player.seat),
+          winner: winningSeats.has(player.seat),
+          holeCards: player.holeCards ?? [],
+          handName: state.foldedSeats.has(player.seat)
+            ? null
+            : evaluateMadeHand(player.holeCards ?? [], history.finalBoard),
+        })),
+      };
+    }
+  }
+
+  private finishUncontestedHand(state: LiveTable) {
+    const history = this.activeHistories.get(state.id);
+    if (!history || state.id !== this.heroTableId) return;
+    const winner = history.players.find((player) =>
+      !state.foldedSeats.has(player.seat),
+    );
+    if (!winner) return;
+    history.completedAt = new Date().toISOString();
+    history.finalBoard = state.table.communityCards().map(cardToPublic);
+    history.winners = [{
+      seat: winner.seat,
+      name: winner.name,
+      amountWon: 0,
+    }];
+    this.completedHistories.push(history);
+    this.activeHistories.delete(state.id);
+    this.lastHandResult = {
+      handNumber: this.handNumber,
+      reason: "folded",
+      board: history.finalBoard,
+      winners: [{
+        seat: winner.seat,
+        name: winner.name,
+        handName: null,
+      }],
+      players: history.players.map((player) => ({
+        seat: player.seat,
+        name: player.name,
+        isHero: player.isHero,
+        folded: state.foldedSeats.has(player.seat),
+        winner: player.seat === winner.seat,
+        holeCards: player.holeCards ?? [],
+        handName: null,
+      })),
+    };
   }
 
   private appendHistoryAction(

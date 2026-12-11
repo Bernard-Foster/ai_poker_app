@@ -1664,8 +1664,14 @@ a:focus-visible {
   background: #edf7f1;
 }
 
+.live-player--folded {
+  border-style: dashed;
+  background: #f3f4f3;
+  opacity: 0.7;
+}
+
 .live-player--out {
-  opacity: 0.45;
+  opacity: 0.35;
 }
 
 .live-player-heading {
@@ -1707,15 +1713,25 @@ a:focus-visible {
   font-size: 9px;
 }
 
-.live-player-type {
+.live-player-type,
+.live-player-folded {
   grid-column: 1 / -1;
   width: fit-content;
   padding: 2px 5px;
   border-radius: 3px;
-  background: #edf3ef;
-  color: var(--green-dark);
   font-size: 8px;
   font-weight: 800;
+}
+
+.live-player-type {
+  background: #edf3ef;
+  color: var(--green-dark);
+}
+
+.live-player-folded {
+  background: #e2e7e4;
+  color: #5f6d66;
+  text-transform: uppercase;
 }
 
 .mini-hole-cards {
@@ -1724,13 +1740,147 @@ a:focus-visible {
   gap: 4px;
 }
 
-.mini-hole-cards span {
+.mini-hole-cards span,
+.result-hole-cards span {
   padding: 3px 5px;
   border: 1px solid var(--line);
   border-radius: 3px;
   background: #fff;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9px;
+}
+
+.mini-hole-cards--hidden span {
+  width: 23px;
+  height: 31px;
+  padding: 0;
+  border: 2px solid #dce8e2;
+  background-color: #276d5a;
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.12) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+
+.hand-result {
+  margin: 0 16px 16px;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.hand-result-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.hand-result-heading h4 {
+  margin: 3px 0 0;
+  color: var(--green-dark);
+  font-family: Georgia, serif;
+  font-size: 22px;
+}
+
+.hand-result-heading > strong {
+  padding: 4px 8px;
+  border-radius: 3px;
+  background: #e4f3eb;
+  color: var(--green-dark);
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.hand-result-summary {
+  margin: 8px 0 14px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.hand-result-board {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #146b55;
+}
+
+.hand-result-board > span {
+  color: #d5e8df;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.hand-result-board > div {
+  display: flex;
+  gap: 5px;
+}
+
+.mini-card--result {
+  width: 34px;
+  height: 47px;
+  border-radius: 3px;
+  font-size: 14px;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.14);
+}
+
+.mini-card--result i {
+  font-size: 10px;
+}
+
+.hand-result-players {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+}
+
+.hand-result-player {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  padding: 10px 12px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.hand-result-player:nth-child(3n) {
+  border-right: 0;
+}
+
+.hand-result-player > strong {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hand-result-player > span {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.hand-result-player--winner {
+  background: #eef8f2;
+}
+
+.hand-result-player--winner > strong,
+.hand-result-player--winner > span {
+  color: var(--green-dark);
+  font-weight: 800;
+}
+
+.hand-result-player--folded {
+  opacity: 0.62;
+}
+
+.result-hole-cards {
+  display: flex;
+  gap: 4px;
 }
 
 .live-actions {
@@ -2568,6 +2718,27 @@ a:focus-visible {
   .live-players {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     padding: 12px;
+  }
+
+  .hand-result {
+    margin-inline: 12px;
+  }
+
+  .hand-result-heading {
+    gap: 10px;
+  }
+
+  .hand-result-heading h4 {
+    font-size: 18px;
+  }
+
+  .hand-result-players {
+    grid-template-columns: 1fr;
+  }
+
+  .hand-result-player,
+  .hand-result-player:nth-child(3n) {
+    border-right: 0;
   }
 
   .live-tournament-header,

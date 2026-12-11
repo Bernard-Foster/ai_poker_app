@@ -8,6 +8,10 @@ import {
   chooseBotDecision,
   type BotLegalAction,
 } from "@/lib/bots/policy";
+import {
+  evaluateMadeHand,
+  handRankingName,
+} from "@/lib/tournament/hand-results";
 
 export type TournamentAction = "fold" | "check" | "call" | "bet" | "raise";
 
@@ -32,8 +36,30 @@ export type TournamentPlayer = {
   stack: number;
   contribution: number;
   active: boolean;
+  folded: boolean;
   eliminated: boolean;
   cards: PublicCard[] | null;
+};
+
+export type TournamentHandResult = {
+  handNumber: number;
+  reason: "showdown" | "folded";
+  board: PublicCard[];
+  winners: Array<{
+    seat: number;
+    name: string;
+    amountWon?: number;
+    handName: string | null;
+  }>;
+  players: Array<{
+    seat: number;
+    name: string;
+    isHero: boolean;
+    folded: boolean;
+    winner: boolean;
+    holeCards: PublicCard[];
+    handName: string | null;
+  }>;
 };
 
 export type TournamentSnapshot = {
@@ -64,6 +90,7 @@ export type TournamentSnapshot = {
   }>;
   lastAction: string | null;
   handComplete: boolean;
+  handResult: TournamentHandResult | null;
   handHistoryCount?: number;
 };
 
@@ -125,6 +152,8 @@ export class TournamentEngine {
   private button = 0;
   private secondaryButton = 0;
   private mergedIntoFinalTable = false;
+  private foldedSeats = new Set<number>();
+  private lastHandResult: TournamentHandResult | null = null;
   private readonly startingStack: number;
   private readonly levelMilliseconds: number;
   private status: "lobby" | "running" | "complete" = "lobby";
@@ -243,6 +272,7 @@ export class TournamentEngine {
           );
 
     this.table.actionTaken(action, actionAmount);
+    if (action === "fold") this.foldedSeats.add(this.heroSeat);
     this.lastAction = `You ${action}${actionAmount === undefined ? "" : ` ${actionAmount}`}`;
     this.advanceUntilHero(now);
   }
@@ -306,6 +336,7 @@ export class TournamentEngine {
       stack: seat?.stack ?? 0,
       contribution: seat ? seat.totalChips - seat.stack : 0,
       active: seat !== null && seat.totalChips > 0,
+      folded: this.foldedSeats.has(seatIndex),
       eliminated: seat === null || seat.totalChips === 0,
       cards:
         seatIndex === this.heroSeat || this.handComplete
@@ -339,6 +370,7 @@ export class TournamentEngine {
       legalActions: currentPlayer === this.heroSeat ? this.legalActions() : [],
       lastAction: this.lastAction,
       handComplete: this.handComplete,
+      handResult: this.lastHandResult,
     };
   }
 
@@ -416,31 +448,116 @@ export class TournamentEngine {
     );
 
     table.actionTaken(decision.action, decision.amount);
+    if (decision.action === "fold" && table === this.table) {
+      this.foldedSeats.add(seat);
+    }
     if (announce) {
       this.lastAction = `${names[seat]} ${decision.action}${decision.amount === undefined ? "" : ` ${decision.amount}`} (${template.shortName})`;
     }
   }
 
   private resolveRoundBoundaries() {
-    if (!this.table.isHandInProgress() || this.handComplete) return;
+    if (this.handComplete) return;
+    if (!this.table.isHandInProgress()) {
+      this.finishUncontestedHand();
+      return;
+    }
     if (this.table.isBettingRoundInProgress()) return;
     if (this.table.areBettingRoundsCompleted()) {
       const potsBeforeShowdown = this.table.pots().map((pot) => ({
         size: pot.size,
         eligiblePlayers: [...pot.eligiblePlayers],
       }));
+      const board = this.table.communityCards().map(cardToPublic);
+      const holeCards = this.table.holeCards().map((cards) =>
+        (cards ?? []).map(cardToPublic),
+      );
+      const beforeShowdown = (this.table.seats() as Array<{
+        totalChips: number;
+      } | null>).map((seat) => seat?.totalChips ?? 0);
       this.table.showdown();
+      const winners = this.table.winners();
+      const rankingBySeat = new Map(winners.flat().map((winner) => [
+        winner[0],
+        handRankingName(winner[1].ranking),
+      ]));
       this.table = this.reconcileShowdown(
         this.table,
         this.primaryHandStartChips,
         potsBeforeShowdown,
       );
+      const finalSeats = this.table.seats() as Array<{
+        totalChips: number;
+      } | null>;
+      const showdownWinnerSeats = winners.flat().map((winner) => winner[0]);
+      const fallbackWinner = this.playerNames.findIndex((_, seat) =>
+        !this.foldedSeats.has(seat) && (finalSeats[seat]?.totalChips ?? 0) > 0,
+      );
+      const winningSeats = new Set(
+        showdownWinnerSeats.length > 0 ? showdownWinnerSeats :
+          fallbackWinner >= 0 ? [fallbackWinner] : [],
+      );
+      this.lastHandResult = {
+        handNumber: this.handNumber,
+        reason: showdownWinnerSeats.length > 0 ? "showdown" : "folded",
+        board,
+        winners: [...winningSeats].map((seat) => ({
+          seat,
+          name: this.playerNames[seat],
+          amountWon: Math.max(0,
+            (finalSeats[seat]?.totalChips ?? 0) - beforeShowdown[seat],
+          ),
+          handName: rankingBySeat.get(seat) ?? null,
+        })),
+        players: this.playerNames.map((name, seat) => ({
+          seat,
+          name,
+          isHero: seat === this.heroSeat,
+          folded: this.foldedSeats.has(seat),
+          winner: winningSeats.has(seat),
+          holeCards: holeCards[seat] ?? [],
+          handName: this.foldedSeats.has(seat) || showdownWinnerSeats.length === 0
+            ? null
+            : evaluateMadeHand(holeCards[seat] ?? [], board),
+        })),
+      };
       this.handComplete = true;
-      this.lastAction = "Showdown complete";
+      this.lastAction = showdownWinnerSeats.length > 0
+        ? "Showdown complete"
+        : `${this.lastHandResult.winners.map((winner) => winner.name).join(" and ")} wins the pot`;
       this.simulateSecondaryTableHand();
       return;
     }
     this.table.endBettingRound();
+  }
+
+  private finishUncontestedHand() {
+    if (this.handComplete) return;
+    const winnerSeat = this.playerNames.findIndex((_, seat) =>
+      !this.foldedSeats.has(seat) && (this.table.seats()[seat]?.totalChips ?? 0) > 0,
+    );
+    if (winnerSeat < 0) return;
+    this.lastHandResult = {
+      handNumber: this.handNumber,
+      reason: "folded",
+      board: this.table.communityCards().map(cardToPublic),
+      winners: [{
+        seat: winnerSeat,
+        name: this.playerNames[winnerSeat],
+        handName: null,
+      }],
+      players: this.playerNames.map((name, seat) => ({
+        seat,
+        name,
+        isHero: seat === this.heroSeat,
+        folded: this.foldedSeats.has(seat),
+        winner: seat === winnerSeat,
+        holeCards: this.table.holeCards()[seat]?.map(cardToPublic) ?? [],
+        handName: null,
+      })),
+    };
+    this.handComplete = true;
+    this.lastAction = `${this.playerNames[winnerSeat]} wins the pot`;
   }
 
   private startNextHand(now: number) {
@@ -459,6 +576,8 @@ export class TournamentEngine {
     const activeSeats = this.activeSeats();
     this.handNumber += 1;
     this.handComplete = false;
+    this.foldedSeats.clear();
+    this.lastHandResult = null;
 
     if (activeSeats.length >= 2) {
       this.button = (this.button + 1) % 12;

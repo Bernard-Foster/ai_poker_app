@@ -25,6 +25,8 @@ export type TournamentHistoryAction = {
   potBefore?: number;
   stackBefore?: number;
   stackAfter?: number;
+  actedAt?: string;
+  decisionMs?: number;
   board?: PublicCard[];
 };
 
@@ -44,6 +46,17 @@ export type TournamentHandHistory = {
   actions: TournamentHistoryAction[];
   finalBoard: PublicCard[];
   totalPot?: number;
+  potResults?: Array<{
+    index: number;
+    label: string;
+    amount: number;
+    winners: Array<{
+      seat: number;
+      name: string;
+      amountWon: number;
+      handName?: string;
+    }>;
+  }>;
   winners: Array<{
     seat: number;
     name: string;
@@ -77,6 +90,12 @@ export function tournamentHistoryToText(hand: TournamentHandHistory) {
     if (action.type === "post") return;
     if (action.type === "showdown") {
       lines.push("*** SHOWDOWN ***");
+      hand.potResults?.forEach((pot) => {
+        const awards = pot.winners.map((winner) =>
+          `${winner.name} ${winner.amountWon}${winner.handName ? ` (${winner.handName})` : ""}`,
+        );
+        lines.push(`Pot ${pot.index + 1} (${pot.label}): ${pot.amount} -> ${awards.join(" and ")}`);
+      });
       hand.players.forEach((player) => {
         const folded = hand.actions.some((candidate) =>
           candidate.player === player.name && candidate.type === "fold",
@@ -89,10 +108,12 @@ export function tournamentHistoryToText(hand: TournamentHandHistory) {
       return;
     }
     const pot = action.potBefore !== undefined ? ` [pot ${action.potBefore}]` : "";
-    lines.push(`${action.player}: ${action.type}${action.amount ? ` ${action.amount}` : ""}${pot}`);
+    const decision = action.decisionMs !== undefined ? ` [time ${action.decisionMs}ms]` : "";
+    const timestamp = action.actedAt ? ` [at ${action.actedAt}]` : "";
+    lines.push(`${action.player}: ${action.type}${action.amount ? ` ${action.amount}` : ""}${pot}${decision}${timestamp}`);
   });
   hand.winners.forEach((winner) => {
-    lines.push(`${winner.name} wins ${winner.amountWon}${winner.handName ? ` (${winner.handName})` : ""}`);
+    lines.push(`${winner.name} ${winner.name === "You" ? "win" : "wins"} ${winner.amountWon}${winner.handName ? ` (${winner.handName})` : ""}`);
   });
   return lines.join("\n");
 }

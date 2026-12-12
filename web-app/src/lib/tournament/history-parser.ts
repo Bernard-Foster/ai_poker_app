@@ -66,6 +66,7 @@ function parseHand(lines: string[], importIndex: number) {
   let currentStreet: TournamentStreet = "preflop";
   let finalBoard: PublicCard[] = [];
   let totalPot: number | undefined;
+  const potResults: NonNullable<TournamentHandHistory["potResults"]> = [];
   const winners: TournamentHandHistory["winners"] = [];
 
   for (const line of lines) {
@@ -98,6 +99,28 @@ function parseHand(lines: string[], importIndex: number) {
       totalPot = Number(totalPotLine[1]);
       continue;
     }
+    const potResultLine = line.match(/^Pot (\d+) \(([^)]+)\): (\d+) -> (.+)$/);
+    if (potResultLine) {
+      const potWinners = potResultLine[4].split(" and ").flatMap((award) => {
+        const match = award.match(/^(.+) (\d+)(?: \(([^)]+)\))?$/);
+        if (!match) return [];
+        const player = players.find((candidate) => candidate.name === match[1]);
+        if (!player) return [];
+        return [{
+          seat: player.seat,
+          name: player.name,
+          amountWon: Number(match[2]),
+          handName: match[3],
+        }];
+      });
+      potResults.push({
+        index: Number(potResultLine[1]) - 1,
+        label: potResultLine[2],
+        amount: Number(potResultLine[3]),
+        winners: potWinners,
+      });
+      continue;
+    }
     const shownCards = line.match(/^(.+): shows ([2-9TJQKAshdc]+)(?: \(([^)]+)\))?$/);
     if (shownCards) {
       const player = players.find((candidate) => candidate.name === shownCards[1]);
@@ -107,7 +130,7 @@ function parseHand(lines: string[], importIndex: number) {
       }
       continue;
     }
-    const action = line.match(/^(.+): (fold|check|call|bet|raise)(?: (\d+))?(?: \[pot (\d+)\])?$/i);
+    const action = line.match(/^(.+): (fold|check|call|bet|raise)(?: (\d+))?(?: \[pot (\d+)\])?(?: \[time (\d+)ms\])?(?: \[at ([^\]]+)\])?$/i);
     if (action) {
       const player = action[1];
       const seat = players.find((candidate) => candidate.name === player)?.seat;
@@ -119,10 +142,12 @@ function parseHand(lines: string[], importIndex: number) {
         player,
         amount: action[3] ? Number(action[3]) : undefined,
         potBefore: action[4] ? Number(action[4]) : undefined,
+        decisionMs: action[5] ? Number(action[5]) : undefined,
+        actedAt: action[6],
       });
       continue;
     }
-    const winner = line.match(/^(.+) wins (\d+)(?: \(([^)]+)\))?$/);
+    const winner = line.match(/^(.+) (?:win|wins) (\d+)(?: \(([^)]+)\))?$/);
     if (winner) {
       const seat = players.find((player) => player.name === winner[1])?.seat;
       if (seat !== undefined) {
@@ -158,6 +183,7 @@ function parseHand(lines: string[], importIndex: number) {
       (total, winner) => total + winner.amountWon,
       0,
     ),
+    potResults: potResults.length > 0 ? potResults : undefined,
     winners,
   } satisfies TournamentHandHistory;
 }

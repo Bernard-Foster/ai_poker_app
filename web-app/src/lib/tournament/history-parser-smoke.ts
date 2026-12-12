@@ -5,6 +5,7 @@ import {
 } from "@/lib/tournament/history";
 import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
 import { historyToReviewTemplates } from "@/lib/tournament/history-review";
+import { tournamentProgress } from "@/lib/tournament/progress";
 
 const hand: TournamentHandHistory = {
   id: "round-trip-hand",
@@ -43,7 +44,7 @@ const hand: TournamentHandHistory = {
     { sequence: 2, street: "preflop", type: "raise", seat: 1, player: "Bot 1", amount: 1_000 },
     { sequence: 3, street: "preflop", type: "call", seat: 0, player: "You", amount: 1_000 },
     { sequence: 4, street: "flop", type: "deal", board: [{ rank: "A", suit: "c" }, { rank: "7", suit: "h" }, { rank: "2", suit: "d" }] },
-    { sequence: 5, street: "flop", type: "check", seat: 0, player: "You", potBefore: 2_000 },
+    { sequence: 5, street: "flop", type: "check", seat: 0, player: "You", potBefore: 2_000, actedAt: "2026-12-11T10:00:30.000Z", decisionMs: 5_000 },
     { sequence: 6, street: "flop", type: "bet", seat: 1, player: "Bot 1", amount: 800 },
     { sequence: 7, street: "flop", type: "call", seat: 0, player: "You", amount: 800 },
     { sequence: 8, street: "turn", type: "deal", board: [{ rank: "A", suit: "c" }, { rank: "7", suit: "h" }, { rank: "2", suit: "d" }, { rank: "5", suit: "s" }] },
@@ -56,14 +57,21 @@ const hand: TournamentHandHistory = {
   ],
   finalBoard: [{ rank: "A", suit: "c" }, { rank: "7", suit: "h" }, { rank: "2", suit: "d" }, { rank: "5", suit: "s" }, { rank: "Q", suit: "c" }],
   totalPot: 3_200,
+  potResults: [{
+    index: 0,
+    label: "Main pot",
+    amount: 3_200,
+    winners: [{ seat: 0, name: "You", amountWon: 3_200, handName: "one pair" }],
+  }],
   winners: [{ seat: 0, name: "You", amountWon: 3_200, handName: "one pair" }],
 };
 
 const botOnlyHand: TournamentHandHistory = {
   ...hand,
   id: "bot-only-round-trip-hand",
-  players: hand.players.map((player) => ({
+  players: hand.players.map((player, index) => ({
     ...player,
+    name: `Bot ${index + 10}`,
     isHero: false,
     holeCards: undefined,
   })),
@@ -79,9 +87,14 @@ assert.equal(parsed.hands[0].finalBoard.length, 5);
 assert(parsed.hands[0].actions.some((action) => action.type === "raise"));
 assert.equal(parsed.hands[0].totalPot, 3_200);
 assert.equal(parsed.hands[0].winners[0].handName, "one pair");
-assert.equal(parsed.hands[0].actions.find((action) =>
+assert.deepEqual(parsed.hands[0].potResults, hand.potResults);
+assert(tournamentHistoryToText(hand).includes("You win 3200"));
+const parsedFlopCheck = parsed.hands[0].actions.find((action) =>
   action.street === "flop" && action.player === "You" && action.type === "check",
-)?.potBefore, 2_000);
+);
+assert.equal(parsedFlopCheck?.potBefore, 2_000);
+assert.equal(parsedFlopCheck?.decisionMs, 5_000);
+assert.equal(parsedFlopCheck?.actedAt, "2026-12-11T10:00:30.000Z");
 
 const reviews = historyToReviewTemplates(parsed.hands);
 assert.equal(reviews.errors.length, 0);
@@ -99,6 +112,38 @@ assert.equal(reviews.templates[2].seats.filter((seat) => seat.isHero).length, 1)
 assert.equal(reviews.templates[0].result?.totalPot, 3_200);
 assert.equal(reviews.templates[0].result?.winners[0].handName, "one pair");
 assert.equal(reviews.templates[0].result?.showdown, true);
+assert.equal(reviews.templates[0].result?.pots[0].label, "Main pot");
+const progress = tournamentProgress(parsed.hands);
+assert.equal(progress.hands, 2);
+assert.equal(progress.decisions, 2);
+assert.equal(progress.averageDecisionMs, 5_000);
+
+const distinctPotHistory: TournamentHandHistory = {
+  ...hand,
+  id: "side-pot-round-trip",
+  totalPot: 136,
+  potResults: [
+    {
+      index: 0,
+      label: "Main pot",
+      amount: 72,
+      winners: [{ seat: 1, name: "Bot 1", amountWon: 72, handName: "a straight" }],
+    },
+    {
+      index: 1,
+      label: "Side pot 1",
+      amount: 64,
+      winners: [{ seat: 0, name: "You", amountWon: 64, handName: "one pair" }],
+    },
+  ],
+  winners: [
+    { seat: 1, name: "Bot 1", amountWon: 72, handName: "a straight" },
+    { seat: 0, name: "You", amountWon: 64, handName: "one pair" },
+  ],
+};
+const distinctPotImport = parseRiverLabHistory(tournamentHistoryToText(distinctPotHistory));
+assert.equal(distinctPotImport.errors.length, 0);
+assert.deepEqual(distinctPotImport.hands[0].potResults, distinctPotHistory.potResults);
 
 const invalid = parseRiverLabHistory("not a RiverLab file");
 assert.equal(invalid.hands.length, 0);

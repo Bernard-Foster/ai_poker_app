@@ -21,6 +21,7 @@ import type {
   TournamentAction,
   TournamentHandResult,
   TournamentOptions,
+  TournamentPotResult,
   TournamentSnapshot,
 } from "@/lib/tournament/engine";
 import {
@@ -37,6 +38,7 @@ type LiveTable = {
   button: number;
   handStartChips: number;
   foldedSeats: Set<number>;
+  heroDecisionStartedAt: number | null;
 };
 
 type PlayerRecord = {
@@ -72,6 +74,27 @@ function xorshift(seed: number) {
   };
 }
 
+export function distributePotAwards(
+  potAmount: number,
+  winnerSeats: number[],
+  buttonSeat: number,
+  numSeats: number,
+) {
+  if (winnerSeats.length === 0) return new Map<number, number>();
+  const baseAward = Math.floor(potAmount / winnerSeats.length);
+  const awards = new Map(winnerSeats.map((seat) => [seat, baseAward]));
+  const oddChipOrder = [...winnerSeats].sort((left, right) => {
+    const leftDistance = (left - buttonSeat + numSeats) % numSeats || numSeats;
+    const rightDistance = (right - buttonSeat + numSeats) % numSeats || numSeats;
+    return leftDistance - rightDistance;
+  });
+  for (let oddChip = 0; oddChip < potAmount % winnerSeats.length; oddChip += 1) {
+    const seat = oddChipOrder[oddChip];
+    if (seat !== undefined) awards.set(seat, (awards.get(seat) ?? 0) + 1);
+  }
+  return awards;
+}
+
 export class StructuredTournamentEngine {
   readonly id: string;
   private readonly preset: TournamentPreset;
@@ -105,7 +128,7 @@ export class StructuredTournamentEngine {
     this.status = "running";
     this.levelEndsAt = now + this.currentLevel().durationMinutes * 60_000;
     this.startNextHand(now);
-    this.runBotsUntilHero();
+    this.runBotsUntilHero(now);
   }
 
   act(action: TournamentAction, amount?: number, now = Date.now()) {
@@ -129,6 +152,8 @@ export class StructuredTournamentEngine {
     const street = state.table.roundOfBetting();
     const potBefore = this.livePot(state);
     const stackBefore = state.table.seats()[this.heroSeat]?.stack ?? 0;
+    const decisionMs = state.heroDecisionStartedAt === null ? 0 :
+      Math.max(0, now - state.heroDecisionStartedAt);
     state.table.actionTaken(action, actionAmount);
     if (action === "fold") state.foldedSeats.add(this.heroSeat);
     this.recordAction(state, {
@@ -141,7 +166,10 @@ export class StructuredTournamentEngine {
       potBefore,
       stackBefore,
       stackAfter: state.table.seats()[this.heroSeat]?.stack,
+      actedAt: new Date(now).toISOString(),
+      decisionMs,
     });
+    state.heroDecisionStartedAt = null;
     this.lastAction = `You ${action}${actionAmount === undefined ? "" : ` ${actionAmount}`}`;
     this.advanceUntilHero(now);
   }
@@ -149,7 +177,7 @@ export class StructuredTournamentEngine {
   nextHand(now = Date.now()) {
     if (!this.handComplete) throw new Error("Finish the current hand first.");
     this.startNextHand(now);
-    this.runBotsUntilHero();
+    this.runBotsUntilHero(now);
   }
 
   snapshot(now = Date.now()): TournamentSnapshot {
@@ -298,6 +326,7 @@ export class StructuredTournamentEngine {
         button: -1,
         handStartChips: 0,
         foldedSeats: new Set<number>(),
+        heroDecisionStartedAt: null,
       };
     });
     if (!players.some((player) => player.isHero)) {
@@ -338,6 +367,7 @@ export class StructuredTournamentEngine {
       if (active.length < 2) continue;
       state.button = this.nextButton(active, state.button);
       state.foldedSeats.clear();
+      state.heroDecisionStartedAt = null;
       state.table.setForcedBets(blinds);
       state.handStartChips = this.tableChips(state).reduce(
         (total, chips) => total + chips,
@@ -360,10 +390,10 @@ export class StructuredTournamentEngine {
     this.advanceClock(now);
     const state = this.heroTable();
     if (state) this.resolveRoundBoundaries(state);
-    this.runBotsUntilHero();
+    this.runBotsUntilHero(now);
   }
 
-  private runBotsUntilHero() {
+  private runBotsUntilHero(now = Date.now()) {
     const state = this.heroTable();
     if (!state || !state.table.isHandInProgress() || this.handComplete) return;
     let safety = 0;
@@ -373,7 +403,10 @@ export class StructuredTournamentEngine {
       if (this.handComplete || !state.table.isHandInProgress()) break;
       if (!state.table.isBettingRoundInProgress()) continue;
       const seat = state.table.playerToAct();
-      if (seat === this.heroSeat) return;
+      if (seat === this.heroSeat) {
+        state.heroDecisionStartedAt ??= now;
+        return;
+      }
       this.takeBotAction(state, seat, true);
     }
   }
@@ -466,7 +499,7 @@ export class StructuredTournamentEngine {
       if (isHeroTable) {
         this.handComplete = true;
         this.lastAction = this.lastHandResult?.reason === "folded"
-          ? `${this.lastHandResult.winners.map((winner) => winner.name).join(" and ")} wins the pot`
+          ? `${this.lastHandResult.winners.map((winner) => winner.name).join(" and ")} ${this.lastHandResult.winners.length > 1 ? "win" : this.lastHandResult.winners[0]?.name === "You" ? "win" : "wins"} the pot`
           : "Showdown complete";
         this.simulateBotOnlyTables();
       }
@@ -492,7 +525,7 @@ export class StructuredTournamentEngine {
       state.handStartChips,
       pots,
     );
-    this.finishHandHistory(state, beforeShowdown, winners, finalBoard);
+    this.finishHandHistory(state, beforeShowdown, pots, winners, finalBoard);
     this.removeBustedSeats(state);
   }
 
@@ -580,6 +613,7 @@ export class StructuredTournamentEngine {
   private finishHandHistory(
     state: LiveTable,
     beforeShowdown: number[],
+    pots: Array<{ size: number; eligiblePlayers: number[] }>,
     winnerGroups: ReturnType<InstanceType<typeof Table>["winners"]>,
     finalBoard: PublicCard[],
   ) {
@@ -607,6 +641,14 @@ export class StructuredTournamentEngine {
       showdownWinnerSeats.length > 0 ? showdownWinnerSeats :
         fallbackWinner ? [fallbackWinner.seat] : [],
     );
+    const potResults = this.potResults(state, pots, winnerGroups);
+    history.potResults = potResults.map((pot) => ({
+      ...pot,
+      winners: pot.winners.map((winner) => ({
+        ...winner,
+        handName: winner.handName ?? undefined,
+      })),
+    }));
     history.winners = [...winningSeats].map((seat) => ({
       seat,
       name: state.names[seat] ?? `Bot ${seat + 1}`,
@@ -640,6 +682,7 @@ export class StructuredTournamentEngine {
         handNumber: this.handNumber,
         reason: showdownWinnerSeats.length > 0 ? "showdown" : "folded",
         board: history.finalBoard,
+        pots: potResults,
         winners: history.winners.map((winner) => ({
           ...winner,
           handName: rankingBySeat.get(winner.seat) ?? null,
@@ -680,6 +723,17 @@ export class StructuredTournamentEngine {
       handNumber: this.handNumber,
       reason: "folded",
       board: history.finalBoard,
+      pots: [{
+        index: 0,
+        label: "Main pot",
+        amount: history.totalPot ?? 0,
+        winners: [{
+          seat: winner.seat,
+          name: winner.name,
+          amountWon: history.totalPot ?? 0,
+          handName: null,
+        }],
+      }],
       winners: [{
         seat: winner.seat,
         name: winner.name,
@@ -695,6 +749,33 @@ export class StructuredTournamentEngine {
         handName: null,
       })),
     };
+  }
+
+  private potResults(
+    state: LiveTable,
+    pots: Array<{ size: number; eligiblePlayers: number[] }>,
+    winnerGroups: ReturnType<InstanceType<typeof Table>["winners"]>,
+  ): TournamentPotResult[] {
+    return pots.map((pot, index) => {
+      const winners = winnerGroups[index] ?? [];
+      const awards = distributePotAwards(
+        pot.size,
+        winners.map((winner) => winner[0]),
+        state.button,
+        state.table.numSeats(),
+      );
+      return {
+        index,
+        label: index === 0 ? "Main pot" : `Side pot ${index}`,
+        amount: pot.size,
+        winners: winners.map((winner) => ({
+          seat: winner[0],
+          name: state.names[winner[0]] ?? `Bot ${winner[0] + 1}`,
+          amountWon: awards.get(winner[0]) ?? 0,
+          handName: handRankingName(winner[1].ranking),
+        })),
+      };
+    });
   }
 
   private appendHistoryAction(

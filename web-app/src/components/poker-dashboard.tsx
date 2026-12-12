@@ -53,15 +53,22 @@ import {
 import {
   tournamentHistoryToText,
   type TournamentHandHistory,
+  type TournamentStreet,
 } from "@/lib/tournament/history";
 import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
 import { historyToReviewTemplates } from "@/lib/tournament/history-review";
+import {
+  loadTournamentHistory,
+  saveTournamentHistory,
+  subscribeTournamentHistory,
+  tournamentProgress,
+} from "@/lib/tournament/progress";
 import type {
   TournamentAction,
   TournamentSnapshot,
 } from "@/lib/tournament/engine";
 
-type View = "review" | "dojo" | "tournament" | "history" | "ranges";
+type View = "review" | "dojo" | "tournament" | "history" | "ranges" | "progress";
 
 type NavItem = {
   id: View;
@@ -98,12 +105,13 @@ export function PokerDashboard() {
   const [importedReviews, setImportedReviews] = useState<ReviewTemplate[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const currentLabel = navItems.find((item) => item.id === view)?.label ?? "Dashboard";
+  const currentLabel = view === "progress" ? "Progress" :
+    navItems.find((item) => item.id === view)?.label ?? "Dashboard";
 
   useEffect(() => {
     const readView = () => {
       const candidate = new URLSearchParams(window.location.search).get("view");
-      if (navItems.some((item) => item.id === candidate)) {
+      if (candidate === "progress" || navItems.some((item) => item.id === candidate)) {
         setView(candidate as View);
       }
     };
@@ -131,6 +139,7 @@ export function PokerDashboard() {
       hands: converted.templates.length,
       errors: errors.length,
     });
+    saveTournamentHistory(parsed.hands);
     setImportedReviews(converted.templates);
     setReviewIndex(0);
     setAnswer(null);
@@ -173,7 +182,7 @@ export function PokerDashboard() {
             <Bot size={18} />
             <span>Bot profiles</span>
           </button>
-          <button className={`nav-item ${view === "dojo" ? "nav-item--active" : ""}`} type="button" onClick={() => navigate("dojo")}>
+          <button className={`nav-item ${view === "progress" ? "nav-item--active" : ""}`} type="button" onClick={() => navigate("progress")}>
             <BarChart3 size={18} />
             <span>Progress</span>
           </button>
@@ -257,6 +266,7 @@ export function PokerDashboard() {
           {view === "tournament" && <TournamentView />}
           {view === "history" && <HistoryView />}
           {view === "ranges" && <RangeCalculatorView />}
+          {view === "progress" && <ProgressView />}
         </main>
       </div>
     </div>
@@ -648,9 +658,13 @@ function ReviewWorkspace({
               <strong>{scenario.result.totalPot.toLocaleString()} pot</strong>
             </div>
             <p className="hand-result-summary">
-              {scenario.result.winners.map((winner) =>
-                `${winner.name} won ${winner.amountWon.toLocaleString()}${winner.handName ? ` with ${winner.handName}` : ""}`,
-              ).join("; ") || "No winner data was included in this export."}
+              {scenario.result.pots.length > 0
+                ? scenario.result.pots.flatMap((pot) => pot.winners.map((winner) =>
+                  `${pot.label}: ${winner.name === "You" ? "You win" : `${winner.name} wins`} ${winner.amountWon.toLocaleString()}${winner.handName ? ` with ${winner.handName}` : ""}`,
+                )).join("; ")
+                : scenario.result.winners.map((winner) =>
+                  `${winner.name === "You" ? "You win" : `${winner.name} wins`} ${winner.amountWon.toLocaleString()}${winner.handName ? ` with ${winner.handName}` : ""}`,
+                ).join("; ") || "No winner data was included in this export."}
             </p>
             {scenario.result.board.length > 0 && (
               <div className="hand-result-board" aria-label="Final community cards">
@@ -795,6 +809,109 @@ function ReviewWorkspace({
           <ChevronRight size={17} />
         </section>
       </aside>}
+    </div>
+  );
+}
+
+function ProgressView() {
+  const [history, setHistory] = useState<TournamentHandHistory[]>(() =>
+    loadTournamentHistory(),
+  );
+  useEffect(() => subscribeTournamentHistory(() => {
+    setHistory(loadTournamentHistory());
+  }), []);
+  const stats = tournamentProgress(history);
+  const maxDayHands = Math.max(1, ...stats.days.map((day) => day.hands));
+  const maxNetChips = Math.max(1, ...stats.days.map((day) => Math.abs(day.netChips ?? 0)));
+  const formatNetChips = (chips: number | null) => chips === null
+    ? "No samples" : `${chips > 0 ? "+" : ""}${chips.toLocaleString()}`;
+  const formatTime = (milliseconds: number | null) => milliseconds === null
+    ? "No samples" : milliseconds < 1_000
+      ? `${milliseconds} ms` : `${(milliseconds / 1_000).toFixed(milliseconds < 10_000 ? 1 : 0)} s`;
+
+  return (
+    <div className="view-shell progress-view">
+      <div className="view-heading">
+        <div>
+          <span className="eyebrow">Player data over time</span>
+          <h2>Progress</h2>
+          <p>Tracked locally from completed RiverLab tournament hands.</p>
+        </div>
+        <span className="streak-chip"><Activity size={15} /> {stats.days.length} active days</span>
+      </div>
+
+      {stats.hands === 0 ? (
+        <section className="progress-empty">
+          <BarChart3 size={30} />
+          <h3>No tournament history yet</h3>
+          <p>Complete a hand in Tournament Lab or import a RiverLab history file to begin tracking.</p>
+        </section>
+      ) : (
+        <>
+          <section className="progress-metrics" aria-label="Player summary metrics">
+            <article><span>Hands tracked</span><strong>{stats.hands}</strong><small>{stats.decisions} timed decisions</small></article>
+            <article><span>Hands won</span><strong>{stats.winRate}%</strong><small>{stats.wins} wins</small></article>
+            <article><span>Net chips</span><strong className={stats.netChips === null || stats.netChips >= 0 ? "progress-positive" : "progress-negative"}>{formatNetChips(stats.netChips)}</strong><small>{stats.chipSamples > 0 ? `${stats.chipSamples} hands with stack data` : "No ending-stack data"}</small></article>
+            <article><span>Average decision</span><strong>{formatTime(stats.averageDecisionMs)}</strong><small>{stats.fastestDecisionMs === null ? "No timing data" : `${formatTime(stats.fastestDecisionMs)} fastest`}</small></article>
+          </section>
+
+          <div className="progress-grid">
+            <section className="progress-panel progress-panel--wide">
+              <div className="panel-heading"><strong>Daily results</strong><span>Older to newer</span></div>
+              <div className="progress-chart" aria-label="Daily hands and win rate">
+                {stats.days.slice(-21).map((day) => (
+                  <div className="progress-day" key={day.day} title={`${day.day}: ${day.hands} hands, ${day.winRate}% win rate`}>
+                    <div className="progress-day-bars">
+                      <span className="progress-day-volume" style={{ height: `${Math.max(6, day.hands / maxDayHands * 100)}%` }} />
+                      <span className="progress-day-net" style={{ height: `${Math.max(day.netChips === null ? 0 : 4, Math.abs(day.netChips ?? 0) / maxNetChips * 100)}%` }} data-negative={(day.netChips ?? 0) < 0} />
+                    </div>
+                    <strong>{day.winRate}%</strong>
+                    <small>{day.day === "Unknown" ? "N/A" : day.day.slice(5)}</small>
+                  </div>
+                ))}
+              </div>
+              <div className="progress-legend"><span><i className="progress-volume-key" />Hands</span><span><i className="progress-net-key" />Net chips magnitude</span></div>
+            </section>
+
+            <section className="progress-panel">
+              <div className="panel-heading"><strong>Decision pace</strong><span>Human actions only</span></div>
+              <div className="progress-stat-list">
+                <div><span>Average</span><strong>{formatTime(stats.averageDecisionMs)}</strong></div>
+                <div><span>Fastest</span><strong>{formatTime(stats.fastestDecisionMs)}</strong></div>
+                <div><span>Slowest</span><strong>{formatTime(stats.slowestDecisionMs)}</strong></div>
+                <div><span>Timed decisions</span><strong>{stats.decisions}</strong></div>
+              </div>
+            </section>
+
+            <section className="progress-panel">
+              <div className="panel-heading"><strong>Street distribution</strong><span>Recorded actions</span></div>
+              <div className="progress-stat-list">
+                {(["preflop", "flop", "turn", "river"] as TournamentStreet[]).map((street) => (
+                  <div key={street}><span>{street[0].toUpperCase() + street.slice(1)}</span><strong>{stats.actionsByStreet.find((entry) => entry.street === street)?.count ?? 0}</strong></div>
+                ))}
+                <div><span>Showdowns</span><strong>{stats.showdowns}</strong></div>
+              </div>
+            </section>
+
+            <section className="progress-panel progress-panel--wide">
+              <div className="panel-heading"><strong>Recent hands</strong><span>Latest 12 local records</span></div>
+              <div className="progress-table" role="table" aria-label="Recent tracked hands">
+                <div className="progress-table-row progress-table-head" role="row"><span>Hand</span><span>Date</span><span>Result</span><span>Net chips</span><span>Pot</span><span>Decision</span></div>
+                {stats.recentHands.map((hand) => (
+                  <div className="progress-table-row" role="row" key={hand.id}>
+                    <strong>#{hand.handNumber} · {hand.tableId}</strong>
+                    <span>{hand.date ? new Date(hand.date).toLocaleDateString() : "Unknown"}</span>
+                    <span>{hand.won ? "Won" : "Lost / folded"}</span>
+                    <span className={hand.netChips === null || hand.netChips >= 0 ? "progress-positive" : "progress-negative"}>{formatNetChips(hand.netChips)}</span>
+                    <span>{hand.pot.toLocaleString()}</span>
+                    <span>{formatTime(hand.averageDecisionMs)}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -991,9 +1108,10 @@ function TournamentView() {
       .then(async (response) => {
         const body = await tournamentResponseBody(response);
         if (!response.ok) return;
-        setHandHistory(
-          Array.isArray(body.history) ? body.history as TournamentHandHistory[] : [],
-        );
+        const histories = Array.isArray(body.history)
+          ? body.history as TournamentHandHistory[] : [];
+        setHandHistory(histories);
+        saveTournamentHistory(histories);
       })
       .catch(() => null);
   }, [tournamentId, handHistoryCount]);
@@ -1114,16 +1232,22 @@ function TournamentView() {
                 <div className="hand-result-heading">
                   <div>
                     <span className="eyebrow">{run.handResult.reason === "showdown" ? "Showdown result" : "Pot awarded"}</span>
-                    <h4>
-                      {run.handResult.winners.map((winner) => winner.name).join(" and ")} {run.handResult.winners.length > 1 ? "win" : "wins"}
-                    </h4>
+                    <h4>{run.handResult.pots.length > 1
+                      ? "Multiple pots awarded"
+                      : run.handResult.winners.length === 1
+                        ? `${run.handResult.winners[0].name === "You" ? "You win" : `${run.handResult.winners[0].name} wins`}`
+                        : run.handResult.winners.map((winner) => winner.name).join(" and ") + " win"}</h4>
                   </div>
                   <strong>{run.handResult.reason === "showdown" ? "Showdown" : "Uncontested"}</strong>
                 </div>
                 <p className="hand-result-summary">
-                  {run.handResult.reason === "showdown"
-                    ? run.handResult.winners.map((winner) => `${winner.name}${winner.handName ? ` made ${winner.handName}` : " had the winning hand"}${winner.amountWon ? ` and won ${winner.amountWon} chips` : ""}`).join("; ")
-                    : `${run.handResult.winners.map((winner) => winner.name).join(" and ")} won because every remaining opponent folded.`}
+                  {run.handResult.pots.length > 0 && run.handResult.pots.some((pot) => pot.winners.length > 0)
+                    ? run.handResult.pots.flatMap((pot) => pot.winners.map((winner) =>
+                      `${pot.label}: ${winner.name === "You" ? "You win" : `${winner.name} wins`} ${winner.amountWon} chips${winner.handName ? ` with ${winner.handName}` : ""}`,
+                    )).join("; ")
+                    : run.handResult.winners.map((winner) =>
+                      `${winner.name === "You" ? "You win" : `${winner.name} wins`} ${winner.amountWon ?? 0} chips${winner.handName ? ` with ${winner.handName}` : ""}`,
+                    ).join("; ")}
                 </p>
                 {run.handResult.board.length > 0 && (
                   <div className="hand-result-board" aria-label="Community cards at hand completion">
@@ -1140,8 +1264,13 @@ function TournamentView() {
                 <div className="hand-result-players">
                   {run.handResult.players.map((player) => {
                     const winnerNames = run.handResult?.winners.map((winner) => winner.name).join(" and ");
+                    const playerPots = run.handResult?.pots.flatMap((pot) =>
+                      pot.winners.some((winner) => winner.seat === player.seat) ? [pot.label] : [],
+                    ) ?? [];
                     const outcome = player.winner
-                      ? player.handName ? `Made ${player.handName} and won` : "Won the pot"
+                      ? playerPots.length > 0
+                        ? `Won ${playerPots.join(" and ")}${player.handName ? ` · made ${player.handName}` : ""}`
+                        : player.handName ? `Made ${player.handName} and won` : "Won the pot"
                       : player.folded
                         ? `Folded to ${winnerNames}`
                         : player.handName ? `Made ${player.handName}` : "Revealed at showdown";
@@ -1223,8 +1352,6 @@ function HistoryView() {
   const [filter, setFilter] = useState("All");
   const [selected, setSelected] = useState<string | null>(null);
   const filteredHistory = filter === "All" ? tournamentHistory : tournamentHistory.filter((entry) => entry.source === filter);
-  const averageScore = Math.round(filteredHistory.reduce((total, entry) => total + entry.score, 0) / Math.max(1, filteredHistory.length));
-  const reviewedHands = filteredHistory.length * 42;
 
   return (
     <div className="view-shell">
@@ -1232,7 +1359,6 @@ function HistoryView() {
         <div><span className="eyebrow">Analysis archive</span><h2>Your tournament history</h2></div>
         <label className="history-filter"><Clock3 size={16} /><select value={filter} onChange={(event) => setFilter(event.target.value)}><option>All</option><option>Imported</option><option>Simulation</option><option>Manual</option></select></label>
       </div>
-      <div className="history-summary"><HistoryMetric label="Hands reviewed" value={String(reviewedHands)} delta={`${filteredHistory.length} sessions`} /><HistoryMetric label="Decision score" value={String(averageScore)} delta={averageScore >= 80 ? "Strong trend" : "Review next"} /><HistoryMetric label="Biggest leak" value="River calls" delta="-2.1 BB/100" /><HistoryMetric label="Study time" value={`${filteredHistory.length + 1}h 20m`} delta="Selected period" /></div>
       <div className="history-list">
         <div className="history-head"><span>Tournament</span><span>Stage</span><span>Key decision</span><span>Score</span></div>
         {filteredHistory.map((entry) => (
@@ -1320,9 +1446,6 @@ function RangeCalculatorView() {
   );
 }
 
-function HistoryMetric({ label, value, delta }: { label: string; value: string; delta: string }) {
-  return <div><span>{label}</span><strong>{value}</strong><small>{delta}</small></div>;
-}
 
 function PokerCard({ rank, suit, red }: { rank: string; suit: string; red?: boolean }) {
   const isRed = red ?? (suit === "♥" || suit === "♦");

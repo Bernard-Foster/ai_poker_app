@@ -34,6 +34,17 @@ export type ReviewHandResult = {
   totalPot: number;
   showdown: boolean;
   board: ReviewCard[];
+  pots: Array<{
+    index: number;
+    label: string;
+    amount: number;
+    winners: Array<{
+      seat: number;
+      name: string;
+      amountWon: number;
+      handName?: string;
+    }>;
+  }>;
   winners: Array<{
     seat: number;
     name: string;

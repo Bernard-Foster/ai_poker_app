@@ -41,10 +41,23 @@ export type TournamentPlayer = {
   cards: PublicCard[] | null;
 };
 
+export type TournamentPotResult = {
+  index: number;
+  label: string;
+  amount: number;
+  winners: Array<{
+    seat: number;
+    name: string;
+    amountWon: number;
+    handName: string | null;
+  }>;
+};
+
 export type TournamentHandResult = {
   handNumber: number;
   reason: "showdown" | "folded";
   board: PublicCard[];
+  pots: TournamentPotResult[];
   winners: Array<{
     seat: number;
     name: string;
@@ -505,6 +518,17 @@ export class TournamentEngine {
         handNumber: this.handNumber,
         reason: showdownWinnerSeats.length > 0 ? "showdown" : "folded",
         board,
+        pots: potsBeforeShowdown.map((pot, index) => ({
+          index,
+          label: index === 0 ? "Main pot" : `Side pot ${index}`,
+          amount: pot.size,
+          winners: (winners[index] ?? []).map((winner) => ({
+            seat: winner[0],
+            name: this.playerNames[winner[0]],
+            amountWon: Math.floor(pot.size / Math.max(1, winners[index].length)),
+            handName: handRankingName(winner[1].ranking),
+          })),
+        })),
         winners: [...winningSeats].map((seat) => ({
           seat,
           name: this.playerNames[seat],
@@ -528,7 +552,7 @@ export class TournamentEngine {
       this.handComplete = true;
       this.lastAction = showdownWinnerSeats.length > 0
         ? "Showdown complete"
-        : `${this.lastHandResult.winners.map((winner) => winner.name).join(" and ")} wins the pot`;
+        : `${this.lastHandResult.winners.map((winner) => winner.name).join(" and ")} ${this.lastHandResult.winners.length > 1 ? "win" : this.lastHandResult.winners[0]?.name === "You" ? "win" : "wins"} the pot`;
       this.simulateSecondaryTableHand();
       return;
     }
@@ -545,6 +569,12 @@ export class TournamentEngine {
       handNumber: this.handNumber,
       reason: "folded",
       board: this.table.communityCards().map(cardToPublic),
+      pots: [{
+        index: 0,
+        label: "Main pot",
+        amount: 0,
+        winners: [],
+      }],
       winners: [{
         seat: winnerSeat,
         name: this.playerNames[winnerSeat],
@@ -561,7 +591,7 @@ export class TournamentEngine {
       })),
     };
     this.handComplete = true;
-    this.lastAction = `${this.playerNames[winnerSeat]} wins the pot`;
+    this.lastAction = `${this.playerNames[winnerSeat]} ${winnerSeat === this.heroSeat ? "win" : "wins"} the pot`;
   }
 
   private startNextHand(now: number) {

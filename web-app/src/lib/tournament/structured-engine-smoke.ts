@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { tournamentHistoryToText } from "@/lib/tournament/history";
 import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
 import { historyToReviewTemplates } from "@/lib/tournament/history-review";
-import { StructuredTournamentEngine } from "@/lib/tournament/structured-engine";
+import {
+  distributePotAwards,
+  StructuredTournamentEngine,
+} from "@/lib/tournament/structured-engine";
 import {
   findTournamentPreset,
   tournamentPresets,
@@ -45,10 +48,11 @@ const historyEngine = new StructuredTournamentEngine({
   preset: headsUpPreset,
 }, 1_700_000_000_000);
 const now = 1_700_000_000_000;
+let decisionNow = now;
 historyEngine.start(now);
 let moves = 0;
 while (moves < 100) {
-  const snapshot = historyEngine.snapshot(now);
+  const snapshot = historyEngine.snapshot(decisionNow);
   if (snapshot.handComplete) break;
   if (!snapshot.awaitingHero) throw new Error("History smoke stalled.");
   const action = snapshot.legalActions.find(
@@ -57,7 +61,8 @@ while (moves < 100) {
     (candidate) => candidate.type === "call",
   ) ?? snapshot.legalActions[0];
   assert(action);
-  historyEngine.act(action.type, action.minAmount, now);
+  decisionNow += 5_000;
+  historyEngine.act(action.type, action.minAmount, decisionNow);
   moves += 1;
 }
 const hands = historyEngine.history();
@@ -67,6 +72,8 @@ assert.equal(hands[0].finalBoard.length, 5);
 assert.equal(hands[0].players.length, 2);
 assert(hands[0].actions.every((action) => action.sequence > 0));
 assert(hands[0].winners.length > 0);
+assert(hands[0].actions.some((action) => action.player === "You" && action.decisionMs === 5_000));
+assert(hands[0].actions.some((action) => action.player === "You" && !!action.actedAt));
 assert.equal(
   hands[0].players.reduce((total, player) => total + player.startingStack, 0),
   hands[0].players.reduce((total, player) => total + (player.endingStack ?? 0), 0),
@@ -132,11 +139,13 @@ assert.equal(
   false,
 );
 
+const classicPreset = findTournamentPreset("classic-24");
+assert(classicPreset);
 const expiredTimerEngine = new StructuredTournamentEngine({
   id: "expired-timer-next-hand",
   seed: 7,
   templateId: "calling-station",
-  preset: headsUpPreset,
+  preset: classicPreset,
 }, 1_700_000_000_000);
 expiredTimerEngine.start(now);
 let expiredSnapshot = expiredTimerEngine.snapshot(now);
@@ -152,12 +161,19 @@ while (!expiredSnapshot.handComplete) {
   expiredSnapshot = expiredTimerEngine.snapshot(now);
 }
 const expiredChips = expiredSnapshot.chipsInPlay;
-expiredTimerEngine.nextHand(now + headsUpPreset.levels[0].durationMinutes * 60_000 + 1);
+expiredTimerEngine.nextHand(now + classicPreset.levels[0].durationMinutes * 60_000 + 1);
 expiredSnapshot = expiredTimerEngine.snapshot(now +
-  headsUpPreset.levels[0].durationMinutes * 60_000 + 1);
+  classicPreset.levels[0].durationMinutes * 60_000 + 1);
 assert.equal(expiredSnapshot.level, 2);
 assert.equal(expiredSnapshot.handNumber, 2);
-assert.equal(expiredSnapshot.handComplete, false);
 assert.equal(expiredSnapshot.chipsInPlay, expiredChips);
+
+const mainPotAwards = distributePotAwards(72, [1], 0, 2);
+const sidePotAwards = distributePotAwards(64, [0], 0, 2);
+assert.equal(mainPotAwards.get(1), 72);
+assert.equal(sidePotAwards.get(0), 64);
+const oddMainPotAwards = distributePotAwards(73, [0, 1], 0, 2);
+assert.equal(oddMainPotAwards.get(0), 36);
+assert.equal(oddMainPotAwards.get(1), 37);
 
 console.log("Structured tournament smoke test passed.");

@@ -131,6 +131,7 @@ export function historyToReviewTemplate(hand: TournamentHandHistory): ReviewTemp
       totalPot,
       showdown: hand.actions.some((action) => action.type === "showdown"),
       board,
+      pots: hand.potResults ?? [],
       winners: hand.winners.map((candidate) => ({
         seat: candidate.seat,
         name: candidate.name,

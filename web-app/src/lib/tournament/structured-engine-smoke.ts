@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { tournamentHistoryToText } from "@/lib/tournament/history";
+import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
+import { historyToReviewTemplates } from "@/lib/tournament/history-review";
 import { StructuredTournamentEngine } from "@/lib/tournament/structured-engine";
 import {
   findTournamentPreset,
@@ -74,5 +76,88 @@ assert(exported.includes("*** SHOWDOWN ***"));
 assert(exported.includes("*** FLOP"));
 assert(exported.includes("*** TURN"));
 assert(exported.includes("*** RIVER"));
+
+const imported = parseRiverLabHistory(exported);
+assert.equal(imported.errors.length, 0);
+assert.equal(imported.hands.length, 1);
+assert.equal(imported.hands[0].totalPot, hands[0].totalPot);
+assert.deepEqual(imported.hands[0].finalBoard, hands[0].finalBoard);
+assert.deepEqual(imported.hands[0].winners, hands[0].winners);
+assert.deepEqual(
+  imported.hands[0].players.map((player) => player.holeCards),
+  hands[0].players.map((player) => player.holeCards),
+);
+const originalPotActions = hands[0].actions.filter((action) =>
+  action.type !== "post" && action.potBefore !== undefined,
+);
+assert.equal(
+  imported.hands[0].actions.filter((action) => action.potBefore !== undefined).length,
+  originalPotActions.length,
+);
+const reviews = historyToReviewTemplates(imported.hands);
+assert.equal(reviews.errors.length, 0);
+assert.equal(reviews.templates[0].result?.totalPot, hands[0].totalPot);
+assert.deepEqual(reviews.templates[0].result?.winners, hands[0].winners);
+assert.equal(
+  reviews.templates[0].result?.players.filter((player) => !player.folded).length,
+  hands[0].players.length,
+);
+
+const foldEngine = new StructuredTournamentEngine({
+  id: "history-fold-smoke",
+  seed: 7,
+  templateId: "calling-station",
+  preset: headsUpPreset,
+}, 1_700_000_000_000);
+foldEngine.start(now);
+const foldSnapshot = foldEngine.snapshot(now);
+const foldAction = foldSnapshot.legalActions.find((candidate) =>
+  candidate.type === "fold",
+);
+assert(foldAction);
+foldEngine.act("fold", foldAction.minAmount, now);
+const foldedHistory = foldEngine.history()[0];
+assert(foldedHistory);
+assert((foldedHistory.totalPot ?? 0) > 0);
+assert(foldedHistory.winners[0].amountWon > 0);
+assert.equal(
+  foldedHistory.actions.find((action) => action.type === "fold")?.amount,
+  undefined,
+);
+const foldedImport = parseRiverLabHistory(tournamentHistoryToText(foldedHistory));
+assert.equal(foldedImport.errors.length, 0);
+assert.equal(foldedImport.hands[0].totalPot, foldedHistory.totalPot);
+assert.equal(
+  historyToReviewTemplates(foldedImport.hands).templates[0].result?.showdown,
+  false,
+);
+
+const expiredTimerEngine = new StructuredTournamentEngine({
+  id: "expired-timer-next-hand",
+  seed: 7,
+  templateId: "calling-station",
+  preset: headsUpPreset,
+}, 1_700_000_000_000);
+expiredTimerEngine.start(now);
+let expiredSnapshot = expiredTimerEngine.snapshot(now);
+while (!expiredSnapshot.handComplete) {
+  assert(expiredSnapshot.awaitingHero);
+  const action = expiredSnapshot.legalActions.find((candidate) =>
+    candidate.type === "check",
+  ) ?? expiredSnapshot.legalActions.find((candidate) =>
+    candidate.type === "call",
+  ) ?? expiredSnapshot.legalActions[0];
+  assert(action);
+  expiredTimerEngine.act(action.type, action.minAmount, now);
+  expiredSnapshot = expiredTimerEngine.snapshot(now);
+}
+const expiredChips = expiredSnapshot.chipsInPlay;
+expiredTimerEngine.nextHand(now + headsUpPreset.levels[0].durationMinutes * 60_000 + 1);
+expiredSnapshot = expiredTimerEngine.snapshot(now +
+  headsUpPreset.levels[0].durationMinutes * 60_000 + 1);
+assert.equal(expiredSnapshot.level, 2);
+assert.equal(expiredSnapshot.handNumber, 2);
+assert.equal(expiredSnapshot.handComplete, false);
+assert.equal(expiredSnapshot.chipsInPlay, expiredChips);
 
 console.log("Structured tournament smoke test passed.");

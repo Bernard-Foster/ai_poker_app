@@ -69,6 +69,18 @@ type NavItem = {
   icon: typeof BookOpen;
 };
 
+async function tournamentResponseBody(response: Response) {
+  const text = await response.text();
+  if (!text) {
+    throw new Error(`Tournament server returned an empty response (${response.status}).`);
+  }
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error(`Tournament server returned an invalid response (${response.status}). Restart the tournament if it continues.`);
+  }
+}
+
 const navItems: NavItem[] = [
   { id: "review", label: "Hand Review", icon: BookOpen },
   { id: "dojo", label: "Dojo", icon: Sparkles },
@@ -894,8 +906,8 @@ function TournamentView() {
           botMix: botMixEntries,
         }),
       });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.message ?? body.error);
+      const body = await tournamentResponseBody(response);
+      if (!response.ok) throw new Error(String(body.message ?? body.error ?? "Tournament failed to start."));
       setRun(body.tournament as TournamentSnapshot);
     } catch (error) {
       setTournamentError(error instanceof Error ? error.message : "Tournament failed to start.");
@@ -917,8 +929,8 @@ function TournamentView() {
           amount,
         }),
       });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.message ?? body.error);
+      const body = await tournamentResponseBody(response);
+      if (!response.ok) throw new Error(String(body.message ?? body.error ?? "Tournament action failed."));
       setRun(body.tournament as TournamentSnapshot);
       setTournamentError(null);
     } catch (error) {
@@ -936,11 +948,27 @@ function TournamentView() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "next-hand", tournamentId: run.id }),
       });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.message ?? body.error);
+      const body = await tournamentResponseBody(response);
+      if (!response.ok) throw new Error(String(body.message ?? body.error ?? "Could not deal the next hand."));
       setRun(body.tournament as TournamentSnapshot);
       setTournamentError(null);
     } catch (error) {
+      const snapshotResponse = await fetch(`/api/tournament?tournamentId=${run.id}`, {
+        cache: "no-store",
+      }).catch(() => null);
+      if (snapshotResponse?.ok) {
+        try {
+          const snapshotBody = await tournamentResponseBody(snapshotResponse);
+          const snapshot = snapshotBody.tournament as TournamentSnapshot | undefined;
+          if (snapshot && (snapshot.handNumber > run.handNumber || !snapshot.handComplete)) {
+            setRun(snapshot);
+            setTournamentError(null);
+            return;
+          }
+        } catch {
+          // Keep the original request error when recovery also returns invalid data.
+        }
+      }
       setTournamentError(error instanceof Error ? error.message : "Could not deal the next hand.");
     } finally {
       setTournamentBusy(false);
@@ -960,21 +988,27 @@ function TournamentView() {
     void fetch(`/api/tournament?tournamentId=${tournamentId}&history=true`, {
       cache: "no-store",
     })
-      .then((response) => response.json())
-      .then((body) => setHandHistory(
-        Array.isArray(body.history) ? body.history as TournamentHandHistory[] : [],
-      ));
+      .then(async (response) => {
+        const body = await tournamentResponseBody(response);
+        if (!response.ok) return;
+        setHandHistory(
+          Array.isArray(body.history) ? body.history as TournamentHandHistory[] : [],
+        );
+      })
+      .catch(() => null);
   }, [tournamentId, handHistoryCount]);
   useEffect(() => {
     if (!tournamentId || tournamentStatus === "complete") return;
-    const timer = window.setInterval(async () => {
-      const response = await fetch(`/api/tournament?tournamentId=${tournamentId}`, {
+    const timer = window.setInterval(() => {
+      void fetch(`/api/tournament?tournamentId=${tournamentId}`, {
         cache: "no-store",
-      });
-      if (response.ok) {
-        const body = await response.json();
-        setRun(body.tournament as TournamentSnapshot);
-      }
+      })
+        .then(async (response) => {
+          if (!response.ok) return;
+          const body = await tournamentResponseBody(response);
+          setRun(body.tournament as TournamentSnapshot);
+        })
+        .catch(() => null);
     }, 1_000);
     return () => window.clearInterval(timer);
   }, [tournamentId, tournamentStatus]);

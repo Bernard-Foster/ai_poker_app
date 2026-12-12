@@ -120,7 +120,8 @@ export class StructuredTournamentEngine {
       (candidate) => candidate.type === action,
     );
     if (!requested) throw new Error(`${action} is not currently legal.`);
-    const actionAmount = requested.minAmount === undefined ? undefined :
+    const actionAmount = action === "fold" || action === "check" ||
+      requested.minAmount === undefined ? undefined :
       Math.min(
         requested.maxAmount ?? requested.minAmount,
         Math.max(requested.minAmount, amount ?? requested.minAmount),

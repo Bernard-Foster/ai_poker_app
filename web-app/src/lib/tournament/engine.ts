@@ -263,7 +263,7 @@ export class TournamentEngine {
       (candidate: TournamentSnapshot["legalActions"][number]) => candidate.type === action,
     );
     if (!requested) throw new Error(`${action} is not currently legal.`);
-    const actionAmount =
+    const actionAmount = action === "fold" || action === "check" ||
       requested.minAmount === undefined
         ? undefined
         : Math.min(

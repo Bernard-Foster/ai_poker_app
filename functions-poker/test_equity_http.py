@@ -91,6 +91,9 @@ class EquityHttpTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["street"], "turn")
         self.assertEqual(body["solverVersion"], 2)
+        self.assertEqual(body["quality"]["diagnosticsVersion"], 1)
+        self.assertIn(body["quality"]["status"], ("preliminary", "converged"))
+        self.assertEqual(len(body["convergence"]), 4)
 
     def test_invalid_request_returns_400(self) -> None:
         status, body = self.post(

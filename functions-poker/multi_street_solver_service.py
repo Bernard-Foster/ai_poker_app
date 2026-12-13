@@ -13,6 +13,11 @@ BET_FRACTIONS = (0.33, 0.67, 1.0, None)
 STREETS = {0: "preflop", 3: "flop", 4: "turn", 5: "river"}
 MAX_RAISES_PER_STREET = 1
 MAX_EV_SAMPLES = 200
+MAX_QUALITY_SAMPLES = 32
+CONVERGENCE_CHECKPOINTS = (0.25, 0.5, 0.75, 1.0)
+STRATEGY_DRIFT_THRESHOLD = 0.03
+EV_DRIFT_POT_THRESHOLD = 0.02
+BEST_RESPONSE_POT_THRESHOLD = 0.05
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,8 @@ class HoldemCfrSolver:
         if not self.compatible_opponents:
             raise ValueError("Opponent range has no legal combos after removing blockers.")
         self.scenarios: list[SolverScenario] = []
+        self.convergence_checkpoints: list[dict[str, Any]] = []
+        self.previous_policy_snapshot: dict[tuple[str, str], tuple[float, ...]] | None = None
 
     @staticmethod
     def _replace(values: tuple[int, int], index: int, value: int) -> tuple[int, int]:
@@ -464,8 +471,173 @@ class HoldemCfrSolver:
                 )
         return [round(total / len(scenarios), 3) for total in totals]
 
+    def _policy_snapshot(self) -> dict[tuple[str, str], tuple[float, ...]]:
+        snapshot: dict[tuple[str, str], tuple[float, ...]] = {}
+        for key, sums in self.strategy_sums.items():
+            total = sum(sums)
+            if total > 0:
+                snapshot[key] = tuple(value / total for value in sums)
+        return snapshot
+
+    @staticmethod
+    def _strategy_l1(left: tuple[float, ...], right: tuple[float, ...]) -> float:
+        return sum(abs(a - b) for a, b in zip(left, right)) / 2
+
+    def _policy_drift(
+        self,
+        current: dict[tuple[str, str], tuple[float, ...]],
+    ) -> float:
+        if self.previous_policy_snapshot is None:
+            return 1.0
+        shared = current.keys() & self.previous_policy_snapshot.keys()
+        comparable = [
+            self._strategy_l1(current[key], self.previous_policy_snapshot[key])
+            for key in shared
+            if len(current[key]) == len(self.previous_policy_snapshot[key])
+        ]
+        if not comparable:
+            return 1.0
+        return sum(comparable) / len(comparable)
+
+    def _best_response_value(
+        self,
+        state: SolverState,
+        scenario: SolverScenario,
+        responder: int,
+        history: str,
+        last_action: str,
+        rng: random.Random,
+    ) -> float:
+        if state.terminal:
+            return self._terminal_utility(
+                state,
+                self.hero_hand,
+                scenario.opponent_hand,
+                last_action,
+            )
+        actor = state.actor
+        private_hand = self.hero_hand if actor == 0 else scenario.opponent_hand
+        actions = self._legal_actions(state)
+        values = [
+            self._best_response_value(
+                self._apply_action(state, action, scenario.runout),
+                scenario,
+                responder,
+                f"{history}/{action}",
+                action,
+                rng,
+            )
+            for action in actions
+        ] if actor == responder else []
+        if actor == responder:
+            return max(values) if responder == 0 else min(values)
+
+        strategy = self._average_strategy_for(
+            self._info_key(state, history, private_hand),
+            len(actions),
+        )
+        action_index = rng.choices(range(len(actions)), weights=strategy, k=1)[0]
+        action = actions[action_index]
+        return self._best_response_value(
+            self._apply_action(state, action, scenario.runout),
+            scenario,
+            responder,
+            f"{history}/{action}",
+            action,
+            rng,
+        )
+
+    def _sampled_best_response_gap(self) -> float:
+        scenarios = self.scenarios[-min(MAX_QUALITY_SAMPLES, len(self.scenarios)):]
+        if not scenarios:
+            return float("inf")
+        rng = random.Random(self.random.getrandbits(128))
+        hero_best = 0.0
+        opponent_best = 0.0
+        for scenario in scenarios:
+            hero_best += self._best_response_value(
+                self._root_state(), scenario, 0, "root", "check", rng
+            )
+            opponent_best += self._best_response_value(
+                self._root_state(), scenario, 1, "root", "check", rng
+            )
+        return max(0.0, round((hero_best - opponent_best) / (2 * len(scenarios)), 3))
+
+    def _record_convergence_checkpoint(self, iteration: int) -> None:
+        random_state = self.random.getstate()
+        try:
+            root_actions = self._legal_actions(self._root_state())
+            root_key = self._info_key(self._root_state(), "root", self.hero_hand)
+            current_policy = self._policy_snapshot()
+            root_strategy = current_policy.get(
+                root_key,
+                tuple(1 / len(root_actions) for _ in root_actions),
+            )
+            previous_checkpoint = self.convergence_checkpoints[-1] if self.convergence_checkpoints else None
+            root_drift = 1.0 if previous_checkpoint is None else self._strategy_l1(
+                root_strategy,
+                tuple(item["frequency"] for item in previous_checkpoint["rootStrategy"]),
+            )
+            action_evs = self._root_action_evs(root_actions)
+            best_action_ev = max(action_evs)
+            previous_best_ev = (
+                previous_checkpoint["bestActionEv"]
+                if previous_checkpoint is not None
+                else best_action_ev
+            )
+            self.convergence_checkpoints.append({
+                "iteration": iteration,
+                "strategyNodes": len(current_policy),
+                "rootStrategy": [
+                    {"action": action, "frequency": frequency}
+                    for action, frequency in zip(root_actions, root_strategy)
+                ],
+                "rootActionEvs": action_evs,
+                "bestActionEv": best_action_ev,
+                "meanPolicyDrift": round(self._policy_drift(current_policy), 6),
+                "rootStrategyDrift": round(root_drift, 6),
+                "bestActionEvDrift": round(best_action_ev - previous_best_ev, 6),
+                "sampledBestResponseGap": self._sampled_best_response_gap(),
+            })
+            self.previous_policy_snapshot = current_policy
+        finally:
+            self.random.setstate(random_state)
+
+    def _quality_summary(self) -> dict[str, Any]:
+        final = self.convergence_checkpoints[-1]
+        normalized_ev_drift = abs(final["bestActionEvDrift"]) / max(1, self.pot)
+        normalized_best_response = final["sampledBestResponseGap"] / max(1, self.pot)
+        converged = (
+            final["meanPolicyDrift"] <= STRATEGY_DRIFT_THRESHOLD
+            and final["rootStrategyDrift"] <= STRATEGY_DRIFT_THRESHOLD
+            and normalized_ev_drift <= EV_DRIFT_POT_THRESHOLD
+            and normalized_best_response <= BEST_RESPONSE_POT_THRESHOLD
+        )
+        status = "converged" if converged else "preliminary"
+        return {
+            "diagnosticsVersion": 1,
+            "status": status,
+            "converged": converged,
+            "sampleCount": min(MAX_QUALITY_SAMPLES, len(self.scenarios)),
+            "finalMeanPolicyDrift": final["meanPolicyDrift"],
+            "finalRootStrategyDrift": final["rootStrategyDrift"],
+            "finalBestActionEvDrift": final["bestActionEvDrift"],
+            "sampledBestResponseGap": final["sampledBestResponseGap"],
+            "thresholds": {
+                "meanPolicyDrift": STRATEGY_DRIFT_THRESHOLD,
+                "rootStrategyDrift": STRATEGY_DRIFT_THRESHOLD,
+                "bestActionEvDriftPotFraction": EV_DRIFT_POT_THRESHOLD,
+                "bestResponseGapPotFraction": BEST_RESPONSE_POT_THRESHOLD,
+            },
+            "scope": "sampled best response against the current heads-up abstraction",
+        }
+
     def solve(self) -> dict[str, Any]:
-        for _ in range(self.iterations):
+        checkpoint_iterations = {
+            max(1, round(self.iterations * fraction))
+            for fraction in CONVERGENCE_CHECKPOINTS
+        }
+        for iteration in range(1, self.iterations + 1):
             opponent_hand = self.random.choice(self.compatible_opponents)
             scenario = SolverScenario(opponent_hand, self._sample_runout(opponent_hand))
             self.scenarios.append(scenario)
@@ -479,6 +651,8 @@ class HoldemCfrSolver:
                     None,
                     traverser,
                 )
+            if iteration in checkpoint_iterations:
+                self._record_convergence_checkpoint(iteration)
 
         root_actions = self._legal_actions(self._root_state())
         root_key = self._info_key(self._root_state(), "root", self.hero_hand)
@@ -508,6 +682,8 @@ class HoldemCfrSolver:
             "recommendedAction": root_actions[recommended_index],
             "bestActionEv": action_evs[recommended_index],
             "opponentCombos": len(self.compatible_opponents),
+            "quality": self._quality_summary(),
+            "convergence": self.convergence_checkpoints,
             "abstraction": {
                 "betSizes": ["33% pot", "67% pot", "100% pot", "all-in"],
                 "raiseCap": MAX_RAISES_PER_STREET,

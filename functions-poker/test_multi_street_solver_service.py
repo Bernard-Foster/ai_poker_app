@@ -63,6 +63,30 @@ class MultiStreetSolverServiceTest(unittest.TestCase):
 
         self.assertEqual(solve_holdem(payload), solve_holdem(payload))
 
+    def test_solver_reports_finite_convergence_diagnostics(self):
+        result = solve_holdem(dict(BASE_PAYLOAD, board="AcKdQh9s"))
+
+        self.assertEqual(result["quality"]["diagnosticsVersion"], 1)
+        self.assertIn(result["quality"]["status"], ("preliminary", "converged"))
+        self.assertEqual(len(result["convergence"]), 4)
+        self.assertEqual(
+            [checkpoint["iteration"] for checkpoint in result["convergence"]],
+            [25, 50, 75, 100],
+        )
+        self.assertGreater(result["quality"]["sampleCount"], 0)
+        self.assertTrue(
+            all(
+                math.isfinite(checkpoint["meanPolicyDrift"])
+                and math.isfinite(checkpoint["rootStrategyDrift"])
+                and math.isfinite(checkpoint["bestActionEvDrift"])
+                and math.isfinite(checkpoint["sampledBestResponseGap"])
+                for checkpoint in result["convergence"]
+            )
+        )
+        self.assertTrue(
+            math.isfinite(result["quality"]["sampledBestResponseGap"])
+        )
+
     def test_rejects_impossible_board_lengths(self):
         for board in ("Ac", "AcKd", "AcKdQh9s2c3d"):
             with self.subTest(board=board):

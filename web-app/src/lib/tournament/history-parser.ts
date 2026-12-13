@@ -132,6 +132,23 @@ function parseHand(lines: string[], importIndex: number) {
       }
       continue;
     }
+    const decision = line.match(/^Decision: (.+)$/);
+    if (decision) {
+      const previous = actions.at(-1);
+      if (previous) {
+        try {
+          const parsed = JSON.parse(decodeURIComponent(decision[1])) as {
+            snapshot?: TournamentHistoryAction["snapshot"];
+            assessment?: TournamentHistoryAction["assessment"];
+          };
+          previous.snapshot = parsed.snapshot;
+          previous.assessment = parsed.assessment;
+        } catch {
+          // Backward-compatible replay ignores malformed optional grader metadata.
+        }
+      }
+      continue;
+    }
     const action = line.match(/^(.+): (fold|check|call|bet|raise)(?: (\d+))?(?: \[pot (\d+)\])?(?: \[time (\d+)ms\])?(?: \[at ([^\]]+)\])?$/i);
     if (action) {
       const player = action[1];

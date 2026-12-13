@@ -1,4 +1,5 @@
 import type { PublicCard } from "@/lib/tournament/engine";
+import type { DecisionAssessment, DecisionSnapshot } from "@/lib/tournament/grader";
 
 export type TournamentStreet = "preflop" | "flop" | "turn" | "river";
 
@@ -27,6 +28,8 @@ export type TournamentHistoryAction = {
   stackAfter?: number;
   actedAt?: string;
   decisionMs?: number;
+  snapshot?: DecisionSnapshot;
+  assessment?: DecisionAssessment;
   board?: PublicCard[];
 };
 
@@ -113,6 +116,12 @@ export function tournamentHistoryToText(hand: TournamentHandHistory) {
     const decision = action.decisionMs !== undefined ? ` [time ${action.decisionMs}ms]` : "";
     const timestamp = action.actedAt ? ` [at ${action.actedAt}]` : "";
     lines.push(`${action.player}: ${action.type}${action.amount ? ` ${action.amount}` : ""}${pot}${decision}${timestamp}`);
+    if (action.snapshot && action.assessment) {
+      lines.push(`Decision: ${encodeURIComponent(JSON.stringify({
+        snapshot: action.snapshot,
+        assessment: action.assessment,
+      }))}`);
+    }
   });
   hand.winners.forEach((winner) => {
     lines.push(`${winner.name} ${winner.name === "You" ? "win" : "wins"} ${winner.amountWon}${winner.handName ? ` (${winner.handName})` : ""}`);

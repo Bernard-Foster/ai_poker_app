@@ -88,6 +88,17 @@ export type ReviewTemplate = {
   heroStack: number;
   decisions: Partial<Record<ReviewStreet, ReviewDecision>>;
   result?: ReviewHandResult;
+  decisionsRecorded?: Array<{
+    id: number;
+    street: ReviewStreet;
+    action: string;
+    amount?: number;
+    grade: "good" | "acceptable" | "poor" | "ungraded";
+    confidence: "high" | "medium" | "low";
+    referenceAction?: string;
+    referenceAmount?: number;
+    evidence: string[];
+  }>;
   range: ReviewRange;
   practiceFocus: string;
   branchGraph?: PracticeGraph;

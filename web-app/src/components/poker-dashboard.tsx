@@ -661,6 +661,26 @@ function ReviewWorkspace({
           </div>
         </div>
 
+        {scenario.decisionsRecorded && scenario.decisionsRecorded.length > 0 && (
+          <section className="decision-ledger" aria-label="Decision grade ledger">
+            <div className="panel-heading"><strong>Decision ledger</strong><span>Deterministic RiverLab reference</span></div>
+            {scenario.decisionsRecorded.map((decision) => (
+              <article className={`decision-ledger-row decision-ledger-row--${decision.grade}`} key={decision.id}>
+                <div className="decision-ledger-main">
+                  <span>{decision.street}</span>
+                  <strong>{decision.action}{decision.amount !== undefined ? ` ${decision.amount}` : ""}</strong>
+                  <em>{decision.grade}</em>
+                  <small>{decision.confidence} confidence</small>
+                </div>
+                <p>{decision.referenceAction
+                  ? `Reference: ${decision.referenceAction}${decision.referenceAmount !== undefined ? ` ${decision.referenceAmount}` : ""}`
+                  : "Reference unavailable"}</p>
+                <ul>{decision.evidence.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+              </article>
+            ))}
+          </section>
+        )}
+
         {scenario.result && activeDecision.street === scenario.street && (
           <section className="hand-result review-hand-result" aria-label="Imported hand result">
             <div className="hand-result-heading">
@@ -887,12 +907,34 @@ function ProgressView({ ownerId }: { ownerId?: string }) {
             </section>
 
             <section className="progress-panel">
+              <div className="panel-heading"><strong>Decision quality</strong><span>RiverLab reference · {stats.gradedDecisions} graded</span></div>
+              <div className="progress-grade-summary">
+                <div className="progress-grade progress-grade--good"><span>Good</span><strong>{stats.gradeRates.good}</strong></div>
+                <div className="progress-grade progress-grade--acceptable"><span>Acceptable</span><strong>{stats.gradeRates.acceptable}</strong></div>
+                <div className="progress-grade progress-grade--poor"><span>Poor</span><strong>{stats.gradeRates.poor}</strong></div>
+                <div className="progress-grade"><span>Ungraded</span><strong>{stats.gradeRates.ungraded}</strong></div>
+              </div>
+              <div className="progress-grade-streets">
+                {stats.gradeByStreet.map((street) => (
+                  <div key={street.street}>
+                    <strong>{street.street[0].toUpperCase() + street.street.slice(1)}</strong>
+                    <span>G {street.good}</span><span>A {street.acceptable}</span><span>P {street.poor}</span><span>U {street.ungraded}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="progress-grade-note">Grades reflect the deterministic RiverLab heuristic snapshot, not solver equity or hand outcome.</p>
+            </section>
+
+            <section className="progress-panel">
               <div className="panel-heading"><strong>Decision pace</strong><span>Human actions only</span></div>
               <div className="progress-stat-list">
                 <div><span>Average</span><strong>{formatTime(stats.averageDecisionMs)}</strong></div>
                 <div><span>Fastest</span><strong>{formatTime(stats.fastestDecisionMs)}</strong></div>
                 <div><span>Slowest</span><strong>{formatTime(stats.slowestDecisionMs)}</strong></div>
                 <div><span>Timed decisions</span><strong>{stats.decisions}</strong></div>
+                {stats.gradePace.map((entry) => (
+                  <div key={entry.grade}><span>{entry.grade[0].toUpperCase() + entry.grade.slice(1)} grade pace</span><strong>{formatTime(entry.averageDecisionMs)}</strong></div>
+                ))}
               </div>
             </section>
 

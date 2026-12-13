@@ -51,6 +51,29 @@ class EquityHttpTest(unittest.TestCase):
         self.assertEqual(body["players"], 2)
         self.assertAlmostEqual(sum(body["equities"]), 1.0, places=7)
 
+    def test_solver_request_returns_river_strategy(self) -> None:
+        status, body = self.post(
+            {
+                "hero": "AsAh",
+                "opponentRange": "72o",
+                "board": "AcKdQh9s2c",
+                "pot": 100,
+                "stacks": [1000, 1000],
+                "iterations": 500,
+                "seed": 7,
+            },
+            path="/solver",
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["street"], "river")
+        self.assertEqual(body["opponentCombos"], 9)
+        self.assertAlmostEqual(
+            sum(action["frequency"] for action in body["strategy"]),
+            1.0,
+            places=10,
+        )
+
     def test_invalid_request_returns_400(self) -> None:
         status, body = self.post(
             {"ranges": ["AA"], "board": "", "iterations": 100}

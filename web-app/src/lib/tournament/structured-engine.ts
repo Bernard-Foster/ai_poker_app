@@ -15,7 +15,13 @@ import {
 import type {
   TournamentHandHistory,
   TournamentHistoryAction,
+  TournamentStreet,
 } from "@/lib/tournament/history";
+import {
+  assessDecision,
+  DECISION_GRADER_VERSION,
+  type DecisionSnapshot,
+} from "@/lib/tournament/grader";
 import type {
   PublicCard,
   TournamentAction,
@@ -154,6 +160,8 @@ export class StructuredTournamentEngine {
     const stackBefore = state.table.seats()[this.heroSeat]?.stack ?? 0;
     const decisionMs = state.heroDecisionStartedAt === null ? 0 :
       Math.max(0, now - state.heroDecisionStartedAt);
+    const snapshot = this.captureDecisionSnapshot(state, street, potBefore, now);
+    const assessment = assessDecision(snapshot, action, actionAmount);
     state.table.actionTaken(action, actionAmount);
     if (action === "fold") state.foldedSeats.add(this.heroSeat);
     this.recordAction(state, {
@@ -168,6 +176,8 @@ export class StructuredTournamentEngine {
       stackAfter: state.table.seats()[this.heroSeat]?.stack,
       actedAt: new Date(now).toISOString(),
       decisionMs,
+      snapshot,
+      assessment,
     });
     state.heroDecisionStartedAt = null;
     this.lastAction = `You ${action}${actionAmount === undefined ? "" : ` ${actionAmount}`}`;
@@ -391,6 +401,51 @@ export class StructuredTournamentEngine {
     const state = this.heroTable();
     if (state) this.resolveRoundBoundaries(state);
     this.runBotsUntilHero(now);
+  }
+
+  private captureDecisionSnapshot(
+    state: LiveTable,
+    street: TournamentStreet,
+    potBefore: number,
+    now: number,
+  ): DecisionSnapshot {
+    const seats = state.table.seats() as Array<{
+      stack: number;
+      totalChips: number;
+    } | null>;
+    const legalActions = this.legalActions(state);
+    const actionSequence = (this.activeHistories.get(state.id)?.actions.length ?? 0) + 1;
+    return {
+      schemaVersion: 1,
+      graderVersion: DECISION_GRADER_VERSION,
+      tournamentId: this.id,
+      tableId: state.id,
+      handNumber: this.handNumber,
+      actionSequence,
+      street,
+      board: state.table.communityCards().map(cardToPublic),
+      heroCards: (state.table.holeCards()[this.heroSeat] ?? []).map(cardToPublic),
+      heroSeat: this.heroSeat,
+      buttonSeat: state.table.button(),
+      activePlayers: state.table.numActivePlayers(),
+      potBefore,
+      amountToCall: legalActions.find((action) => action.type === "call")?.minAmount ?? 0,
+      legalActions,
+      players: seats.flatMap((seat, seatIndex) => {
+        if (!seat || seat.totalChips <= 0) return [];
+        return [{
+          seat: seatIndex,
+          name: state.names[seatIndex] ?? `Bot ${seatIndex + 1}`,
+          isHero: seatIndex === this.heroSeat,
+          stack: seat.stack,
+          contribution: seat.totalChips - seat.stack,
+          folded: state.foldedSeats.has(seatIndex),
+          templateId: state.templates[seatIndex]?.id,
+          botType: state.templates[seatIndex]?.name,
+        }];
+      }),
+      startedAt: new Date(state.heroDecisionStartedAt ?? now).toISOString(),
+    };
   }
 
   private runBotsUntilHero(now = Date.now()) {

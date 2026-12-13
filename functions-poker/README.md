@@ -1,20 +1,20 @@
-# PokerKit Equity Worker
+# PokerKit Worker
 
-This Firebase Python Function codebase owns range-versus-range Hold'em equity. The React app calls it through `/api/equity`.
+This Firebase Python codebase owns range-versus-range Hold'em equity and RiverLab's heads-up river solver foundation. The React app calls them through `/api/equity` and `/api/solver`.
 
 ## Local Test
 
-Use a supported Python 3.13 environment:
+Use a supported Python 3.13+ environment:
 
 ```bash
 cd functions-poker
 python3.13 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m unittest test_equity_service.py -v
+.venv/bin/python -m unittest test_equity_service.py test_solver_service.py test_equity_http.py -v
 .venv/bin/python dev_server.py
 ```
 
-The development worker listens at `http://127.0.0.1:5055/equity`.
+The development worker listens at `http://127.0.0.1:5055` with `/equity` and `/solver` routes.
 
 In another terminal, run the web app from `web-app`:
 
@@ -36,15 +36,31 @@ Open `http://127.0.0.1:3000/?view=ranges` and select **Run equity**.
 
 A board must contain 0, 3, 4, or 5 cards. Requests support 2-9 players and 100-100,000 iterations.
 
+## Solver Request
+
+```json
+{
+  "hero": "AsAh",
+  "opponentRange": "72o",
+  "board": "AcKdQh9s2c",
+  "pot": 100,
+  "stacks": [1000, 1000],
+  "iterations": 500,
+  "seed": 7
+}
+```
+
+The 2.0.1 solver is restricted to heads-up river decisions with a fixed one-bet tree. It is not a multi-street, multiway, ICM-aware, or exploitability-complete solver.
+
 ## Deploy to Firebase
 
 From the repository root:
 
 ```bash
-firebase deploy --only functions:poker
+firebase deploy --only functions:calculate_equity,functions:solve_river_spot
 ```
 
-Set `POKER_EQUITY_ENDPOINT` in the Next.js deployment to the deployed `calculateEquity` HTTPS URL. If it is unset, Next.js uses the local worker at `http://127.0.0.1:5055/equity`.
+Set `POKER_EQUITY_ENDPOINT` and `POKER_SOLVER_ENDPOINT` in the Next.js deployment to the deployed HTTPS URLs. If unset, Next.js uses local worker routes.
 
 ## Important Boundaries
 

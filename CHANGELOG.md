@@ -1,0 +1,41 @@
+# Changelog
+
+RiverLab follows [Semantic Versioning](https://semver.org/) and [Keep a Changelog](https://keepachangelog.com/). Each numbered update is tracked in [the update tree](docs/update-tree.md).
+
+## [Unreleased]
+
+- Connect verified solver evidence to tournament decision grading.
+- Add CFR convergence and exploitability reporting.
+- Extend the solver abstraction to turn and flop chance sampling.
+
+## [2.0.1] - 2026-12-12
+
+### Added
+
+- Versioned decision snapshots and deterministic heuristic assessments for tournament actions.
+- Decision metadata export/import in RiverLab hand histories.
+- Decision Ledger review UI and grade/pace reporting in Progress.
+- Heads-up river Monte Carlo CFR foundation with explicit ranges, blockers, action EVs, and versioned betting abstraction.
+- Local `/solver`, Firebase `solveRiverSpot`, and Next.js `/api/solver` endpoints.
+- Solver contract, deterministic smoke, and HTTP integration tests.
+
+### Changed
+
+- The web package now reports RiverLab release version `2.0.1`.
+- Solver and heuristic grading remain separate evidence paths so heuristic results cannot be presented as solver output.
+
+### Known Boundaries
+
+- The solver currently supports heads-up river decisions only.
+- The abstraction uses check/bet/call/fold and fixed 33%, 67%, 100% pot, or all-in bets with no re-raises.
+- Exploitability and convergence thresholds are not yet implemented.
+- Gemini, when added to explanations, must not calculate, alter, or overwrite solver grades.
+
+### Validation
+
+- 12 Python worker tests pass.
+- The exact river smoke is deterministic and returns normalized strategy frequencies with finite EVs.
+- The Next.js production build compiles, typechecks, and exposes `/api/solver`.
+
+[Unreleased]: https://github.com/Bernard-Foster/ai_poker_app/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/Bernard-Foster/ai_poker_app/releases/tag/v2.0.1

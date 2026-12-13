@@ -73,6 +73,11 @@ export function tournamentProgress(history: TournamentHandHistory[]) {
   let netChips = 0;
   let chipSamples = 0;
   const decisionTimes: number[] = [];
+  const gradedDecisions: Array<{
+    grade: "good" | "acceptable" | "poor" | "ungraded";
+    street: TournamentStreet;
+    decisionMs?: number;
+  }> = [];
   const decisionsByStreet = new Map<TournamentStreet, number[]>();
   const actionsByStreet = new Map<TournamentStreet, number>();
   const decisionSeries: Array<{
@@ -105,6 +110,13 @@ export function tournamentProgress(history: TournamentHandHistory[]) {
     }
     playerActions.forEach((action) => {
       actionsByStreet.set(action.street, (actionsByStreet.get(action.street) ?? 0) + 1);
+      if (action.assessment) {
+        gradedDecisions.push({
+          grade: action.assessment.grade,
+          street: action.street,
+          decisionMs: action.decisionMs,
+        });
+      }
       if (action.decisionMs !== undefined) {
         decisionTimes.push(action.decisionMs);
         const streetTimes = decisionsByStreet.get(action.street) ?? [];
@@ -138,9 +150,32 @@ export function tournamentProgress(history: TournamentHandHistory[]) {
   const averageDecisionMs = decisionTimes.length > 0
     ? Math.round(decisionTimes.reduce((total, value) => total + value, 0) / decisionTimes.length)
     : null;
+  const gradeCount = (grade: "good" | "acceptable" | "poor" | "ungraded") =>
+    gradedDecisions.filter((decision) => decision.grade === grade).length;
   return {
     hands: playerHands.length,
     wins: handsWon,
+    gradedDecisions: gradedDecisions.length,
+    gradeRates: {
+      good: gradeCount("good"),
+      acceptable: gradeCount("acceptable"),
+      poor: gradeCount("poor"),
+      ungraded: gradeCount("ungraded"),
+    },
+    gradeByStreet: (["preflop", "flop", "turn", "river"] as TournamentStreet[]).map((street) => ({
+      street,
+      good: gradedDecisions.filter((decision) => decision.street === street && decision.grade === "good").length,
+      acceptable: gradedDecisions.filter((decision) => decision.street === street && decision.grade === "acceptable").length,
+      poor: gradedDecisions.filter((decision) => decision.street === street && decision.grade === "poor").length,
+      ungraded: gradedDecisions.filter((decision) => decision.street === street && decision.grade === "ungraded").length,
+    })),
+    gradePace: (["good", "acceptable", "poor", "ungraded"] as const).map((grade) => ({
+      grade,
+      averageDecisionMs: average(gradedDecisions.flatMap((decision) =>
+        decision.grade === grade && decision.decisionMs !== undefined
+          ? [decision.decisionMs] : [],
+      )),
+    })),
     winRate: playerHands.length > 0 ? Math.round(handsWon / playerHands.length * 100) : 0,
     showdowns,
     netChips: chipSamples > 0 ? netChips : null,

@@ -127,6 +127,17 @@ export function historyToReviewTemplate(hand: TournamentHandHistory): ReviewTemp
     effectiveStack: Math.min(...hand.players.map((player) => player.startingStack)),
     heroStack: hero?.startingStack ?? 0,
     decisions,
+    decisionsRecorded: hand.actions.flatMap((action) => action.assessment ? [{
+      id: action.sequence,
+      street: reviewStreet(action.street),
+      action: action.type,
+      amount: action.amount,
+      grade: action.assessment.grade,
+      confidence: action.assessment.confidence,
+      referenceAction: action.assessment.referenceAction,
+      referenceAmount: action.assessment.referenceAmount,
+      evidence: action.assessment.evidence,
+    }] : []),
     result: {
       totalPot,
       showdown: hand.actions.some((action) => action.type === "showdown"),

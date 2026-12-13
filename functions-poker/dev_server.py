@@ -4,6 +4,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from equity_service import calculate_holdem_equity
+from solver_service import solve_river
 
 
 class EquityHandler(BaseHTTPRequestHandler):
@@ -22,7 +23,7 @@ class EquityHandler(BaseHTTPRequestHandler):
         self._respond(200, {"ok": True})
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path != "/equity":
+        if self.path not in ("/equity", "/solver"):
             self._respond(404, {"error": "NOT_FOUND"})
             return
 
@@ -32,7 +33,12 @@ class EquityHandler(BaseHTTPRequestHandler):
                 self._respond(413, {"error": "PAYLOAD_TOO_LARGE"})
                 return
             request = json.loads(self.rfile.read(length) or b"null")
-            self._respond(200, calculate_holdem_equity(request))
+            result = (
+                calculate_holdem_equity(request)
+                if self.path == "/equity"
+                else solve_river(request)
+            )
+            self._respond(200, result)
         except (json.JSONDecodeError, TypeError, ValueError) as error:
             self._respond(400, {"error": "INVALID_REQUEST", "message": str(error)})
         except Exception as error:  # PokerKit can raise specialized parse errors.
@@ -44,5 +50,5 @@ class EquityHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", 5055), EquityHandler)
-    print("PokerKit equity server: http://127.0.0.1:5055/equity")
+    print("PokerKit server: http://127.0.0.1:5055")
     server.serve_forever()

@@ -119,6 +119,9 @@ const progress = tournamentProgress(parsed.hands);
 assert.equal(progress.hands, 2);
 assert.equal(progress.decisions, 2);
 assert.equal(progress.averageDecisionMs, 5_000);
+assert.equal(progress.gradedDecisions, parsed.hands.flatMap((history) =>
+  history.actions.filter((action) => action.assessment),
+).length);
 assert.equal(progress.streetPace.find((entry) => entry.street === "flop")?.averageMs, 5_000);
 assert.equal(progress.streetPace.find((entry) => entry.street === "river")?.averageMs, null);
 assert.deepEqual(

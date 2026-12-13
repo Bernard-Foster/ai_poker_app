@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { tournamentHistoryToText } from "@/lib/tournament/history";
 import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
 import { historyToReviewTemplates } from "@/lib/tournament/history-review";
+import { tournamentProgress } from "@/lib/tournament/progress";
 import {
   distributePotAwards,
   StructuredTournamentEngine,
@@ -74,6 +75,11 @@ assert(hands[0].actions.every((action) => action.sequence > 0));
 assert(hands[0].winners.length > 0);
 assert(hands[0].actions.some((action) => action.player === "You" && action.decisionMs === 5_000));
 assert(hands[0].actions.some((action) => action.player === "You" && !!action.actedAt));
+const firstGradedAction = hands[0].actions.find((action) => action.player === "You" && action.snapshot);
+assert(firstGradedAction?.snapshot?.legalActions.length);
+assert(firstGradedAction?.snapshot?.players.some((player) => player.templateId));
+assert(firstGradedAction?.assessment);
+assert.equal(firstGradedAction.snapshot.graderVersion, firstGradedAction.assessment.graderVersion);
 assert.equal(
   hands[0].players.reduce((total, player) => total + player.startingStack, 0),
   hands[0].players.reduce((total, player) => total + (player.endingStack ?? 0), 0),
@@ -90,6 +96,12 @@ assert.equal(imported.hands.length, 1);
 assert.equal(imported.hands[0].totalPot, hands[0].totalPot);
 assert.deepEqual(imported.hands[0].finalBoard, hands[0].finalBoard);
 assert.deepEqual(imported.hands[0].winners, hands[0].winners);
+const importedGradedAction = imported.hands[0].actions.find((action) => action.player === "You" && action.snapshot);
+assert(importedGradedAction?.assessment);
+assert.deepEqual(
+  importedGradedAction.snapshot,
+  JSON.parse(JSON.stringify(firstGradedAction.snapshot)),
+);
 assert.deepEqual(
   imported.hands[0].players.map((player) => player.holeCards),
   hands[0].players.map((player) => player.holeCards),
@@ -108,6 +120,16 @@ assert.deepEqual(reviews.templates[0].result?.winners, hands[0].winners);
 assert.equal(
   reviews.templates[0].result?.players.filter((player) => !player.folded).length,
   hands[0].players.length,
+);
+const progress = tournamentProgress([hands[0]]);
+const gradedHeroActions = hands[0].actions.filter((action) =>
+  action.player === "You" && action.assessment,
+);
+assert.equal(progress.gradedDecisions, gradedHeroActions.length);
+assert.equal(
+  progress.gradeRates.good + progress.gradeRates.acceptable +
+    progress.gradeRates.poor + progress.gradeRates.ungraded,
+  gradedHeroActions.length,
 );
 
 const foldEngine = new StructuredTournamentEngine({

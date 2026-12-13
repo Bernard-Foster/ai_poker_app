@@ -11,7 +11,7 @@
     "test:tournaments": "tsx src/lib/bots/policy-smoke.ts && tsx src/lib/tournament/grader-smoke.ts && tsx src/lib/tournament/engine-smoke.ts && tsx src/lib/tournament/structured-engine-smoke.ts && tsx src/lib/tournament/history-parser-smoke.ts && tsx src/lib/tournament/structured-engine-stress.ts"
   },
   "dependencies": {
-    "firebase": "^13.5.0",
+    "firebase": "^12.19.0",
     "lucide-react": "^1.88.0",
     "next": "16.5.0",
     "poker-ts": "^1.5.0",
@@ -20,13 +20,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
-    "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5"
   }

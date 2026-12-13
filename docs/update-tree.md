@@ -34,6 +34,7 @@ Example: `RL-2.0.1-005`
 | RL-2.1.0-002 | Add convergence and best-response exploitability diagnostics. | Planned | Solver service and fixed fixtures | Reproducible quality thresholds |
 | RL-2.1.0-003 | Add explicit action-history roots, blinds, antes, stack contributions, and hero position. | Planned | Solver request and state model | Reconstructed tournament fixtures |
 | RL-2.1.0-004 | Integrate solver evidence into decision grading without replacing heuristic fallback. | Planned | Grader, history, Progress | Solver/heuristic source tests |
+| RL-2.1.0-005 | Add the global legal/version footer and reproducible Firebase Hosting deployment target. | Complete for deployment | `layout.tsx`, `globals.css`, `firebase.json`, API proxies | Responsive preview, production builds, Firebase dry run |
 
 ## Planned
 

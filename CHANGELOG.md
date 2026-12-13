@@ -9,6 +9,7 @@ RiverLab follows [Semantic Versioning](https://semver.org/) and [Keep a Changelo
 - `RL-2.1.0-001`: Street-agnostic Hold'em solver roots for preflop, flop, turn, and river using blocker-safe external runout sampling and street transitions.
 - Alternating external-sampling CFR and rollout-based action EV evaluation for bounded multi-street runtime.
 - All-street solver contract and HTTP tests.
+- `RL-2.1.0-005`: Global legal/version footer and Firebase Hosting production configuration.
 
 ### Changed
 

@@ -32,8 +32,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const endpoint =
-    process.env.POKER_SOLVER_ENDPOINT ?? "http://127.0.0.1:5055/solver";
+  const endpoint = process.env.POKER_SOLVER_ENDPOINT ?? (
+    process.env.NODE_ENV === "production"
+      ? "https://us-central1-poker-app-7584b.cloudfunctions.net/solve_holdem_spot"
+      : "http://127.0.0.1:5055/solver"
+  );
 
   try {
     const response = await fetch(endpoint, {

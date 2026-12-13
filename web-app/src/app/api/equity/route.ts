@@ -19,8 +19,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const endpoint =
-    process.env.POKER_EQUITY_ENDPOINT ?? "http://127.0.0.1:5055/equity";
+  const endpoint = process.env.POKER_EQUITY_ENDPOINT ?? (
+    process.env.NODE_ENV === "production"
+      ? "https://us-central1-poker-app-7584b.cloudfunctions.net/calculate_equity"
+      : "http://127.0.0.1:5055/equity"
+  );
 
   try {
     const response = await fetch(endpoint, {

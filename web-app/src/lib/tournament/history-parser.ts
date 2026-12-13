@@ -47,6 +47,8 @@ function parseHand(lines: string[], importIndex: number) {
   const buttonLine = lines.find((line) => line.startsWith("Button: Seat "));
   const buttonSeat = buttonLine?.match(/Seat (\d+)/)?.[1];
   if (!buttonSeat) throw new Error(`Hand ${header[1]}: missing button.`);
+  const explicitStartedAt = lines.find((line) => line.startsWith("Started: "))?.slice(9);
+  const explicitCompletedAt = lines.find((line) => line.startsWith("Completed: "))?.slice(11);
 
   const players: TournamentHistoryPlayer[] = [];
   for (const line of lines) {
@@ -164,6 +166,9 @@ function parseHand(lines: string[], importIndex: number) {
   if (finalBoard.length < 3 && finalBoard.length !== 0) {
     throw new Error(`Hand ${header[1]}: incomplete board.`);
   }
+  const actionTimestamps = actions.flatMap((action) =>
+    action.actedAt ? [action.actedAt] : [],
+  ).sort();
   return {
     id: `import-${header[1]}-${importIndex}`,
     tournamentId: "imported-riverlab-history",
@@ -174,8 +179,8 @@ function parseHand(lines: string[], importIndex: number) {
     smallBlind: Number(tableMatch[3]),
     bigBlind: Number(tableMatch[4]),
     ante: Number(tableMatch[5]),
-    startedAt: "",
-    completedAt: "",
+    startedAt: explicitStartedAt ?? actionTimestamps[0] ?? "",
+    completedAt: explicitCompletedAt ?? actionTimestamps.at(-1),
     players,
     actions,
     finalBoard,

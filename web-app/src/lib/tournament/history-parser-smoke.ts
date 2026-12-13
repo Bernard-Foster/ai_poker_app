@@ -86,6 +86,8 @@ assert.equal(parsed.hands[0].players[0].holeCards?.length, 2);
 assert.equal(parsed.hands[0].finalBoard.length, 5);
 assert(parsed.hands[0].actions.some((action) => action.type === "raise"));
 assert.equal(parsed.hands[0].totalPot, 3_200);
+assert.equal(parsed.hands[0].startedAt, hand.startedAt);
+assert.equal(parsed.hands[0].completedAt, hand.completedAt);
 assert.equal(parsed.hands[0].winners[0].handName, "one pair");
 assert.deepEqual(parsed.hands[0].potResults, hand.potResults);
 assert(tournamentHistoryToText(hand).includes("You win 3200"));
@@ -117,6 +119,13 @@ const progress = tournamentProgress(parsed.hands);
 assert.equal(progress.hands, 2);
 assert.equal(progress.decisions, 2);
 assert.equal(progress.averageDecisionMs, 5_000);
+assert.equal(progress.streetPace.find((entry) => entry.street === "flop")?.averageMs, 5_000);
+assert.equal(progress.streetPace.find((entry) => entry.street === "river")?.averageMs, null);
+assert.deepEqual(
+  progress.decisionSeries.map((point) => point.index),
+  progress.decisionSeries.map((_, index) => index),
+);
+assert(progress.decisionSeries.every((point) => point.street.length > 0 && point.decisionMs >= 0));
 
 const distinctPotHistory: TournamentHandHistory = {
   ...hand,

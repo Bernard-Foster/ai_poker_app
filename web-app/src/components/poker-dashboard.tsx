@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AdSlot } from "@/components/ad-slot";
+import { AuthDialog } from "@/components/auth-dialog";
+import { useAuth } from "@/components/auth-provider";
 import { RangeMatrix } from "@/components/range-matrix";
 import { botTemplates, defaultBotTemplate } from "@/lib/bots/templates";
 import {
@@ -53,7 +55,6 @@ import {
 import {
   tournamentHistoryToText,
   type TournamentHandHistory,
-  type TournamentStreet,
 } from "@/lib/tournament/history";
 import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
 import { historyToReviewTemplates } from "@/lib/tournament/history-review";
@@ -97,6 +98,8 @@ const navItems: NavItem[] = [
 ];
 
 export function PokerDashboard() {
+  const { user, loading: authLoading } = useAuth();
+  const [authOpen, setAuthOpen] = useState(false);
   const [view, setView] = useState<View>("review");
   const [menuOpen, setMenuOpen] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
@@ -107,6 +110,13 @@ export function PokerDashboard() {
 
   const currentLabel = view === "progress" ? "Progress" :
     navItems.find((item) => item.id === view)?.label ?? "Dashboard";
+  const accountName = user?.displayName || user?.email?.split("@")[0] || "Guest";
+  const accountInitials = accountName
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "R";
 
   useEffect(() => {
     const readView = () => {
@@ -139,7 +149,7 @@ export function PokerDashboard() {
       hands: converted.templates.length,
       errors: errors.length,
     });
-    saveTournamentHistory(parsed.hands);
+    saveTournamentHistory(parsed.hands, user?.uid);
     setImportedReviews(converted.templates);
     setReviewIndex(0);
     setAnswer(null);
@@ -147,6 +157,7 @@ export function PokerDashboard() {
   };
 
   return (
+    <>
     <div className="app-shell">
       <aside className={`sidebar ${menuOpen ? "sidebar--open" : ""}`}>
         <div className="brand">
@@ -193,11 +204,11 @@ export function PokerDashboard() {
             <CircleHelp size={18} />
             <span>Help center</span>
           </button>
-          <button className="profile-button" type="button">
-            <span className="avatar">BF</span>
+          <button className="profile-button" type="button" onClick={() => setAuthOpen(true)} aria-label={user ? "Open account" : "Sign in to RiverLab"}>
+            <span className="avatar">{accountInitials}</span>
             <span className="profile-copy">
-              <strong>Bernard</strong>
-              <small>Free plan</small>
+              <strong>{authLoading ? "Loading" : accountName}</strong>
+              <small>{user ? user.email : "Sign in"}</small>
             </span>
             <Settings size={16} />
           </button>
@@ -266,10 +277,12 @@ export function PokerDashboard() {
           {view === "tournament" && <TournamentView />}
           {view === "history" && <HistoryView />}
           {view === "ranges" && <RangeCalculatorView />}
-          {view === "progress" && <ProgressView />}
+          {view === "progress" && <ProgressView key={user?.uid ?? "guest"} ownerId={user?.uid} />}
         </main>
       </div>
     </div>
+    <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
+    </>
   );
 }
 
@@ -813,13 +826,13 @@ function ReviewWorkspace({
   );
 }
 
-function ProgressView() {
+function ProgressView({ ownerId }: { ownerId?: string }) {
   const [history, setHistory] = useState<TournamentHandHistory[]>(() =>
-    loadTournamentHistory(),
+    loadTournamentHistory(ownerId),
   );
   useEffect(() => subscribeTournamentHistory(() => {
-    setHistory(loadTournamentHistory());
-  }), []);
+    setHistory(loadTournamentHistory(ownerId));
+  }, ownerId), [ownerId]);
   const stats = tournamentProgress(history);
   const maxDayHands = Math.max(1, ...stats.days.map((day) => day.hands));
   const maxNetChips = Math.max(1, ...stats.days.map((day) => Math.abs(day.netChips ?? 0)));
@@ -884,12 +897,26 @@ function ProgressView() {
             </section>
 
             <section className="progress-panel">
-              <div className="panel-heading"><strong>Street distribution</strong><span>Recorded actions</span></div>
-              <div className="progress-stat-list">
-                {(["preflop", "flop", "turn", "river"] as TournamentStreet[]).map((street) => (
-                  <div key={street}><span>{street[0].toUpperCase() + street.slice(1)}</span><strong>{stats.actionsByStreet.find((entry) => entry.street === street)?.count ?? 0}</strong></div>
+              <div className="panel-heading"><strong>Street pace</strong><span>Actions and decision timing</span></div>
+              <StreetPaceChart series={stats.decisionSeries} formatTime={formatTime} />
+              <div className="progress-street-list">
+                {stats.streetPace.map((street) => (
+                  <article key={street.street}>
+                    <div className="progress-street-heading">
+                      <div><strong>{street.street[0].toUpperCase() + street.street.slice(1)}</strong><small>{street.actions} actions · {street.decisions} timed</small></div>
+                      <span className={street.deltaPercent !== null && street.deltaPercent > 0 ? "progress-slower" : "progress-faster"}>
+                        {street.deltaPercent === null ? "No timing samples" : `${street.deltaPercent > 0 ? "+" : ""}${street.deltaPercent}% vs average`}
+                      </span>
+                    </div>
+                    <div className="progress-street-metrics">
+                      <span>Average <strong>{formatTime(street.averageMs)}</strong></span>
+                      <span>Median <strong>{formatTime(street.medianMs)}</strong></span>
+                      <span>P90 <strong>{formatTime(street.p90Ms)}</strong></span>
+                      <span>Range <strong>{street.fastestMs === null ? "No samples" : `${formatTime(street.fastestMs)}–${formatTime(street.slowestMs)}`}</strong></span>
+                    </div>
+                  </article>
                 ))}
-                <div><span>Showdowns</span><strong>{stats.showdowns}</strong></div>
+                <div className="progress-showdown-count"><span>Showdowns reached</span><strong>{stats.showdowns}</strong></div>
               </div>
             </section>
 
@@ -912,6 +939,85 @@ function ProgressView() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+const streetChartColors = {
+  preflop: "#d08b35",
+  flop: "#26745e",
+  turn: "#4779a8",
+  river: "#b95f56",
+} as const;
+
+function StreetPaceChart({
+  series,
+  formatTime,
+}: {
+  series: Array<{
+    index: number;
+    handNumber: number;
+    tableId: string;
+    street: keyof typeof streetChartColors;
+    decisionMs: number;
+    timestamp: string;
+  }>;
+  formatTime: (milliseconds: number | null) => string;
+}) {
+  if (series.length === 0) {
+    return <div className="progress-line-empty">No timed decisions yet.</div>;
+  }
+  const width = 720;
+  const height = 230;
+  const padding = { top: 18, right: 16, bottom: 30, left: 48 };
+  const maxTime = Math.max(1, ...series.map((point) => point.decisionMs));
+  const plotWidth = width - padding.left - padding.right;
+  const plotHeight = height - padding.top - padding.bottom;
+  const x = (index: number) => padding.left +
+    (series.length === 1 ? plotWidth / 2 : index / (series.length - 1) * plotWidth);
+  const y = (milliseconds: number) => padding.top + plotHeight -
+    milliseconds / maxTime * plotHeight;
+  const streets = ["preflop", "flop", "turn", "river"] as const;
+
+  return (
+    <div className="progress-line-chart">
+      <div className="progress-line-legend">
+        {streets.map((street) => (
+          <span key={street}><i style={{ background: streetChartColors[street] }} />{street}</span>
+        ))}
+        <small>Last {series.length} timed decisions</small>
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Decision time by street over recent hands">
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+          const lineY = padding.top + plotHeight * ratio;
+          const value = maxTime * (1 - ratio);
+          return (
+            <g key={ratio}>
+              <line className="progress-chart-grid" x1={padding.left} x2={width - padding.right} y1={lineY} y2={lineY} />
+              <text className="progress-chart-label" x={padding.left - 7} y={lineY + 3} textAnchor="end">{formatTime(Math.round(value))}</text>
+            </g>
+          );
+        })}
+        {streets.map((street) => {
+          const points = series.filter((point) => point.street === street);
+          if (points.length === 0) return null;
+          const path = points.map((point, pointIndex) =>
+            `${pointIndex === 0 ? "M" : "L"} ${x(point.index)} ${y(point.decisionMs)}`,
+          ).join(" ");
+          return (
+            <g key={street}>
+              <path d={path} fill="none" stroke={streetChartColors[street]} strokeWidth="2.25" />
+              {points.map((point) => (
+                <circle key={`${point.timestamp}-${point.index}`} cx={x(point.index)} cy={y(point.decisionMs)} r="4" fill={streetChartColors[street]} stroke="#fff" strokeWidth="2">
+                  <title>{`${street}: ${formatTime(point.decisionMs)} · Hand ${point.handNumber} · ${point.tableId}`}</title>
+                </circle>
+              ))}
+            </g>
+          );
+        })}
+        <text className="progress-chart-axis" x={padding.left} y={height - 6}>Older</text>
+        <text className="progress-chart-axis" x={width - padding.right} y={height - 6} textAnchor="end">Recent</text>
+      </svg>
     </div>
   );
 }
@@ -962,6 +1068,7 @@ function DojoView() {
 }
 
 function TournamentView() {
+  const { user } = useAuth();
   const defaultPreset = tournamentPresets.find(
     (preset) => preset.id === "classic-24",
   ) ?? tournamentPresets[0];
@@ -1111,10 +1218,10 @@ function TournamentView() {
         const histories = Array.isArray(body.history)
           ? body.history as TournamentHandHistory[] : [];
         setHandHistory(histories);
-        saveTournamentHistory(histories);
+        saveTournamentHistory(histories, user?.uid);
       })
       .catch(() => null);
-  }, [tournamentId, handHistoryCount]);
+  }, [tournamentId, handHistoryCount, user?.uid]);
   useEffect(() => {
     if (!tournamentId || tournamentStatus === "complete") return;
     const timer = window.setInterval(() => {

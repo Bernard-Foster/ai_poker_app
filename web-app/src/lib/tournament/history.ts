@@ -70,6 +70,8 @@ export function tournamentHistoryToText(hand: TournamentHandHistory) {
     `RiverLab Hand #${hand.handNumber}-${hand.tableId}`,
     `Table ${hand.tableId} | Level ${hand.level} | ${hand.smallBlind}/${hand.bigBlind} ante ${hand.ante}`,
     `Button: Seat ${hand.buttonSeat + 1}`,
+    ...(hand.startedAt ? [`Started: ${hand.startedAt}`] : []),
+    ...(hand.completedAt ? [`Completed: ${hand.completedAt}`] : []),
   ];
   hand.players.forEach((player) => {
     const cards = player.holeCards?.map((card) => `${card.rank}${card.suit}`).join("") ?? "??";

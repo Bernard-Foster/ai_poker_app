@@ -1,38 +1,65 @@
 import type { TournamentHandHistory, TournamentStreet } from "@/lib/tournament/history";
 
-const STORAGE_KEY = "riverlab:tournament-history:v1";
+const STORAGE_PREFIX = "riverlab:tournament-history:v1:";
+const LEGACY_STORAGE_KEY = "riverlab:tournament-history:v1";
 const HISTORY_EVENT = "riverlab:history-updated";
 const MAX_HANDS = 500;
 
-export function loadTournamentHistory(): TournamentHandHistory[] {
+function historyStorageKey(ownerId?: string) {
+  return `${STORAGE_PREFIX}${ownerId ?? "guest"}`;
+}
+
+export function loadTournamentHistory(ownerId?: string): TournamentHandHistory[] {
   if (typeof window === "undefined") return [];
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "[]");
-    return Array.isArray(parsed) ? parsed as TournamentHandHistory[] : [];
+    const storageKey = historyStorageKey(ownerId);
+    const stored = window.localStorage.getItem(storageKey);
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      return Array.isArray(parsed) ? parsed as TournamentHandHistory[] : [];
+    }
+    if (!ownerId) {
+      const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacy) {
+        const parsed = JSON.parse(legacy);
+        if (Array.isArray(parsed)) {
+          window.localStorage.setItem(storageKey, legacy);
+          window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+          return parsed as TournamentHandHistory[];
+        }
+      }
+    }
+    return [];
   } catch {
     return [];
   }
 }
 
-export function saveTournamentHistory(hands: TournamentHandHistory[]) {
+export function saveTournamentHistory(hands: TournamentHandHistory[], ownerId?: string) {
   if (typeof window === "undefined" || hands.length === 0) return;
-  const merged = new Map(loadTournamentHistory().map((hand) => [hand.id, hand]));
+  const storageKey = historyStorageKey(ownerId);
+  const merged = new Map(loadTournamentHistory(ownerId).map((hand) => [hand.id, hand]));
   hands.forEach((hand) => merged.set(hand.id, hand));
   const saved = [...merged.values()]
     .sort((left, right) => left.startedAt.localeCompare(right.startedAt))
     .slice(-MAX_HANDS);
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-  window.dispatchEvent(new CustomEvent(HISTORY_EVENT));
+  window.localStorage.setItem(storageKey, JSON.stringify(saved));
+  window.dispatchEvent(new CustomEvent(HISTORY_EVENT, { detail: { ownerId } }));
 }
 
-export function subscribeTournamentHistory(listener: () => void) {
+export function subscribeTournamentHistory(listener: () => void, ownerId?: string) {
+  const storageKey = historyStorageKey(ownerId);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY) listener();
+    if (event.key === storageKey) listener();
   };
-  window.addEventListener(HISTORY_EVENT, listener);
+  const onHistoryUpdated = (event: Event) => {
+    const updatedOwnerId = (event as CustomEvent<{ ownerId?: string }>).detail?.ownerId;
+    if (updatedOwnerId === ownerId) listener();
+  };
+  window.addEventListener(HISTORY_EVENT, onHistoryUpdated);
   window.addEventListener("storage", onStorage);
   return () => {
-    window.removeEventListener(HISTORY_EVENT, listener);
+    window.removeEventListener(HISTORY_EVENT, onHistoryUpdated);
     window.removeEventListener("storage", onStorage);
   };
 }
@@ -46,7 +73,16 @@ export function tournamentProgress(history: TournamentHandHistory[]) {
   let netChips = 0;
   let chipSamples = 0;
   const decisionTimes: number[] = [];
+  const decisionsByStreet = new Map<TournamentStreet, number[]>();
   const actionsByStreet = new Map<TournamentStreet, number>();
+  const decisionSeries: Array<{
+    index: number;
+    handNumber: number;
+    tableId: string;
+    street: TournamentStreet;
+    decisionMs: number;
+    timestamp: string;
+  }> = [];
   const totalsByDay = new Map<string, { hands: number; wins: number; netChips: number; chipSamples: number; decisionMs: number[] }>();
 
   for (const hand of playerHands) {
@@ -69,7 +105,20 @@ export function tournamentProgress(history: TournamentHandHistory[]) {
     }
     playerActions.forEach((action) => {
       actionsByStreet.set(action.street, (actionsByStreet.get(action.street) ?? 0) + 1);
-      if (action.decisionMs !== undefined) decisionTimes.push(action.decisionMs);
+      if (action.decisionMs !== undefined) {
+        decisionTimes.push(action.decisionMs);
+        const streetTimes = decisionsByStreet.get(action.street) ?? [];
+        streetTimes.push(action.decisionMs);
+        decisionsByStreet.set(action.street, streetTimes);
+        decisionSeries.push({
+          index: decisionSeries.length,
+          handNumber: hand.handNumber,
+          tableId: hand.tableId,
+          street: action.street,
+          decisionMs: action.decisionMs,
+          timestamp: action.actedAt ?? hand.startedAt,
+        });
+      }
     });
     const timestamp = hand.completedAt || hand.startedAt;
     const dayKey = timestamp ? localDateKey(timestamp) : "Unknown";
@@ -101,6 +150,28 @@ export function tournamentProgress(history: TournamentHandHistory[]) {
     fastestDecisionMs: decisionTimes.length > 0 ? Math.min(...decisionTimes) : null,
     slowestDecisionMs: decisionTimes.length > 0 ? Math.max(...decisionTimes) : null,
     actionsByStreet: [...actionsByStreet.entries()].map(([street, count]) => ({ street, count })),
+    decisionSeries: decisionSeries
+      .sort((left, right) =>
+        left.timestamp.localeCompare(right.timestamp) || left.index - right.index,
+      )
+      .slice(-80)
+      .map((point, index) => ({ ...point, index })),
+    streetPace: (["preflop", "flop", "turn", "river"] as TournamentStreet[]).map((street) => {
+      const times = decisionsByStreet.get(street) ?? [];
+      const streetAverage = average(times);
+      return {
+        street,
+        decisions: times.length,
+        actions: actionsByStreet.get(street) ?? 0,
+        averageMs: streetAverage,
+        medianMs: percentile(times, 50),
+        p90Ms: percentile(times, 90),
+        fastestMs: times.length > 0 ? Math.min(...times) : null,
+        slowestMs: times.length > 0 ? Math.max(...times) : null,
+        deltaPercent: streetAverage === null || averageDecisionMs === null
+          ? null : Math.round((streetAverage - averageDecisionMs) / Math.max(1, averageDecisionMs) * 100),
+      };
+    }),
     days: [...totalsByDay.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([day, value]) => ({
       day,
       hands: value.hands,
@@ -140,4 +211,11 @@ function average(values: number[]) {
   return values.length > 0
     ? Math.round(values.reduce((total, value) => total + value, 0) / values.length)
     : null;
+}
+
+function percentile(values: number[], rank: number) {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  const index = Math.min(sorted.length - 1, Math.ceil(rank / 100 * sorted.length) - 1);
+  return sorted[index];
 }

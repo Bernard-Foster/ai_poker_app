@@ -1778,6 +1778,90 @@ a:focus-visible {
   background: #fff;
 }
 
+.lesson-session {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.premium-video {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #f8faf8;
+}
+
+.premium-video-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+
+.premium-video-heading h4 {
+  margin: 3px 0 0;
+  font-family: Georgia, serif;
+  font-size: 17px;
+}
+
+.premium-badge {
+  padding: 4px 7px;
+  border-radius: 3px;
+  background: #f4e5c6;
+  color: #72501b;
+  font-size: 8px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.premium-video-lock,
+.premium-video-state {
+  min-height: 190px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 7px;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.premium-video-lock > span {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #e8f3ed;
+  color: var(--green-dark);
+}
+
+.premium-video-lock strong {
+  color: var(--ink);
+  font-family: Georgia, serif;
+  font-size: 19px;
+}
+
+.premium-video-lock p {
+  max-width: 360px;
+}
+
+.premium-video-state--error {
+  color: #9b4d3e;
+}
+
+.premium-video-player {
+  width: 100%;
+  display: block;
+  aspect-ratio: 16 / 9;
+  background: #0d211c;
+}
+
 .lesson-session h3,
 .run-panel h3 {
   margin: 3px 0 5px;
@@ -3426,6 +3510,20 @@ a:focus-visible {
   .run-panel {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .lesson-session {
+    grid-template-columns: 1fr;
+  }
+
+  .premium-video {
+    grid-column: auto;
+  }
+
+  .premium-video-lock,
+  .premium-video-state {
+    min-height: 170px;
+    padding: 18px;
   }
 
   .lesson-options,

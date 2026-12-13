@@ -273,7 +273,7 @@ export function PokerDashboard() {
               }}
             />
           )}
-          {view === "dojo" && <DojoView />}
+          {view === "dojo" && <DojoView onSignIn={() => setAuthOpen(true)} />}
           {view === "tournament" && <TournamentView />}
           {view === "history" && <HistoryView />}
           {view === "ranges" && <RangeCalculatorView />}
@@ -1022,7 +1022,11 @@ function StreetPaceChart({
   );
 }
 
-function DojoView() {
+function DojoView({ onSignIn }: { onSignIn: () => void }) {
+  const { user } = useAuth();
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoLoading, setVideoLoading] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(null);
   const [lessons, setLessons] = useState([
     { stage: "Early stage", title: "Open by position", progress: 72, prompt: "UTG opens 9 BB effective. Choose the profitable opening range." },
     { stage: "Bubble", title: "ICM pressure", progress: 28, prompt: "A short stack covers 3 BB. Decide which medium-stack opens survive the bubble." },
@@ -1031,6 +1035,40 @@ function DojoView() {
   ]);
   const [activeLesson, setActiveLesson] = useState<number | null>(null);
   const current = activeLesson === null ? null : lessons[activeLesson];
+
+  useEffect(() => {
+    if (!user || activeLesson === null) return;
+    let cancelled = false;
+    void (async () => {
+      setVideoLoading(true);
+      setVideoError(null);
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch("/api/lessons/opening-ranges", {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        const body = await response.json() as {
+          steps?: Array<{ type?: string; videoUrl?: string | null }>;
+          message?: string;
+        };
+        if (!response.ok) throw new Error(body.message ?? "Premium video unavailable.");
+        if (!cancelled) {
+          setVideoUrl(body.steps?.find((step) => step.type === "video")?.videoUrl ?? null);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setVideoError(error instanceof Error ? error.message : "Premium video unavailable.");
+          setVideoUrl(null);
+        }
+      } finally {
+        if (!cancelled) setVideoLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeLesson]);
 
   return (
     <div className="view-shell">
@@ -1059,6 +1097,28 @@ function DojoView() {
               }}>{option}</button>
             ))}
           </div>
+          <section className="premium-video" aria-label="Premium lesson video">
+            <div className="premium-video-heading">
+              <div><span className="eyebrow">Member video</span><h4>From UTG to the button</h4></div>
+              <span className="premium-badge">Premium</span>
+            </div>
+            {!user ? (
+              <div className="premium-video-lock">
+                <span><Play size={22} /></span>
+                <strong>Sign in to watch</strong>
+                <p>Your drills remain available. Video access is reserved for RiverLab accounts.</p>
+                <button className="primary-button" type="button" onClick={onSignIn}>Sign in</button>
+              </div>
+            ) : videoLoading ? (
+              <div className="premium-video-state">Loading video…</div>
+            ) : videoError ? (
+              <div className="premium-video-state premium-video-state--error">{videoError}</div>
+            ) : videoUrl ? (
+              <video className="premium-video-player" controls preload="metadata" src={videoUrl} />
+            ) : (
+              <div className="premium-video-state">This video is not configured for the current environment.</div>
+            )}
+          </section>
           <div className="lesson-reward"><Sparkles size={16} /><span>Complete a decision to advance mastery and add it to your review queue.</span></div>
         </section>
       )}

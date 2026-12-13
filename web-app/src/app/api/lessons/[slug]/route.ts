@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hasValidFirebaseSession } from "@/lib/firebase/server-auth";
 import { lessonRepository } from "@/lib/lessons/lessons";
 import { getMediaUrl } from "@/lib/media/content-cdn";
 
@@ -6,7 +7,7 @@ type LessonRouteContext = {
   params: Promise<{ slug: string }>;
 };
 
-export async function GET(_request: Request, context: LessonRouteContext) {
+export async function GET(request: Request, context: LessonRouteContext) {
   const { slug } = await context.params;
   const lesson = lessonRepository.findBySlug(slug);
 
@@ -17,11 +18,15 @@ export async function GET(_request: Request, context: LessonRouteContext) {
     );
   }
 
+  const canAccessPremium = await hasValidFirebaseSession(request);
   const response = {
     ...lesson,
+    premiumAccess: canAccessPremium,
     steps: lesson.steps.map((step) => ({
       ...step,
-      videoUrl: step.videoAssetId ? getMediaUrl(step.videoAssetId) : null,
+      videoUrl: canAccessPremium && step.videoAssetId
+        ? getMediaUrl(step.videoAssetId)
+        : null,
       question: step.question
         ? {
             id: step.question.id,
@@ -35,7 +40,9 @@ export async function GET(_request: Request, context: LessonRouteContext) {
 
   return NextResponse.json(response, {
     headers: {
-      "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
+      "Cache-Control": canAccessPremium
+        ? "private, no-store"
+        : "public, max-age=300, stale-while-revalidate=3600",
     },
   });
 }

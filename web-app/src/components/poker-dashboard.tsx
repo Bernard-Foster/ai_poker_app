@@ -663,17 +663,21 @@ function ReviewWorkspace({
 
         {scenario.decisionsRecorded && scenario.decisionsRecorded.length > 0 && (
           <section className="decision-ledger" aria-label="Decision grade ledger">
-            <div className="panel-heading"><strong>Decision ledger</strong><span>Deterministic RiverLab reference</span></div>
+            <div className="panel-heading"><strong>Decision ledger</strong><span>Versioned RiverLab evidence</span></div>
             {scenario.decisionsRecorded.map((decision) => (
               <article className={`decision-ledger-row decision-ledger-row--${decision.grade}`} key={decision.id}>
                 <div className="decision-ledger-main">
                   <span>{decision.street}</span>
                   <strong>{decision.action}{decision.amount !== undefined ? ` ${decision.amount}` : ""}</strong>
                   <em>{decision.grade}</em>
-                  <small>{decision.confidence} confidence</small>
+                  <small>{decision.gradeSource === "solver"
+                    ? `Solver v${decision.solverVersion ?? "?"} · high confidence`
+                    : decision.gradeSource === "solver-provisional"
+                      ? `Solver v${decision.solverVersion ?? "?"} · provisional`
+                      : "Heuristic · low confidence"}</small>
                 </div>
                 <p>{decision.referenceAction
-                  ? `Reference: ${decision.referenceAction}${decision.referenceAmount !== undefined ? ` ${decision.referenceAmount}` : ""}`
+                  ? `Reference: ${decision.referenceAction}${decision.referenceAmount !== undefined ? ` ${decision.referenceAmount}` : ""}${decision.evLoss !== undefined ? ` · EV loss ${decision.evLoss.toFixed(3)}` : ""}`
                   : "Reference unavailable"}</p>
                 <ul>{decision.evidence.map((reason) => <li key={reason}>{reason}</li>)}</ul>
               </article>
@@ -914,6 +918,37 @@ function ProgressView({ ownerId }: { ownerId?: string }) {
                 <div className="progress-grade progress-grade--poor"><span>Poor</span><strong>{stats.gradeRates.poor}</strong></div>
                 <div className="progress-grade"><span>Ungraded</span><strong>{stats.gradeRates.ungraded}</strong></div>
               </div>
+              <div className="progress-stat-list progress-stat-list--compact">
+                <div><span>Verified solver</span><strong>{stats.gradeSources.solver}</strong></div>
+                <div><span>Provisional solver</span><strong>{stats.gradeSources.solverProvisional}</strong></div>
+                <div><span>Heuristic</span><strong>{stats.gradeSources.heuristic}</strong></div>
+                <div><span>Average solver EV loss</span><strong>{stats.averageSolverEvLoss === null ? "N/A" : stats.averageSolverEvLoss.toFixed(2)}</strong></div>
+              </div>
+              <div className="progress-evidence-context">
+                <div className="progress-evidence-heading">
+                  <span>Evidence context</span>
+                  <strong>{stats.solverCoverage}% solver-backed</strong>
+                </div>
+                <div className="progress-evidence-track" aria-label={`${stats.solverCoverage}% of graded decisions are solver-backed`}>
+                  <span style={{ width: `${stats.verifiedSolverCoverage}%` }} data-level="verified" />
+                  <span style={{ width: `${Math.max(0, stats.solverCoverage - stats.verifiedSolverCoverage)}%` }} data-level="provisional" />
+                </div>
+                <dl>
+                  <div>
+                    <dt><i data-level="verified" />Verified solver</dt>
+                    <dd>Convergence checks passed; suitable for verified coaching and Gemini input.</dd>
+                  </div>
+                  <div>
+                    <dt><i data-level="provisional" />Provisional solver</dt>
+                    <dd>EV data is available, but quality thresholds did not pass. Treat as directional only.</dd>
+                  </div>
+                  <div>
+                    <dt><i data-level="heuristic" />Heuristic</dt>
+                    <dd>Deterministic hand-strength, position, and pot-odds reference where solver evidence was unavailable.</dd>
+                  </div>
+                </dl>
+                <p>EV loss is the chip difference between the best solver action and the action taken. Lower is better; zero means no modeled EV was lost.</p>
+              </div>
               <div className="progress-grade-streets">
                 {stats.gradeByStreet.map((street) => (
                   <div key={street.street}>
@@ -922,7 +957,7 @@ function ProgressView({ ownerId }: { ownerId?: string }) {
                   </div>
                 ))}
               </div>
-              <p className="progress-grade-note">Grades reflect the deterministic RiverLab heuristic snapshot, not solver equity or hand outcome.</p>
+              <p className="progress-grade-note">Solver grades require converged, range-explicit evidence. Other decisions retain the deterministic heuristic source.</p>
             </section>
 
             <section className="progress-panel">

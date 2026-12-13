@@ -95,6 +95,9 @@ export type ReviewTemplate = {
     amount?: number;
     grade: "good" | "acceptable" | "poor" | "ungraded";
     confidence: "high" | "medium" | "low";
+    gradeSource?: "heuristic" | "solver-provisional" | "solver";
+    solverVersion?: number;
+    evLoss?: number;
     referenceAction?: string;
     referenceAmount?: number;
     evidence: string[];

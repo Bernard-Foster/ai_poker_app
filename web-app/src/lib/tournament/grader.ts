@@ -58,11 +58,21 @@ export type DecisionSnapshot = {
 export type DecisionAssessment = {
   graderVersion: number;
   grade: "good" | "acceptable" | "poor" | "ungraded";
+  gradeSource?: "heuristic" | "solver-provisional" | "solver";
+  solverVersion?: number;
   confidence: "high" | "medium" | "low";
   actualAction: TournamentAction;
   actualAmount?: number;
+  actualSolverAction?: string;
   referenceAction?: TournamentAction;
   referenceAmount?: number;
+  referenceSolverAction?: string;
+  actualActionEv?: number;
+  bestActionEv?: number;
+  evLoss?: number;
+  evLossPotFraction?: number;
+  opponentRange?: string;
+  rangeSource?: string;
   evidence: string[];
   requiresMoreData?: boolean;
 };
@@ -147,6 +157,7 @@ export function assessDecision(
     return {
       graderVersion: DECISION_GRADER_VERSION,
       grade: "poor",
+      gradeSource: "heuristic",
       confidence: "high",
       actualAction,
       actualAmount,
@@ -158,6 +169,7 @@ export function assessDecision(
     return {
       graderVersion: DECISION_GRADER_VERSION,
       grade: "ungraded",
+      gradeSource: "heuristic",
       confidence: "low",
       actualAction,
       actualAmount,
@@ -227,6 +239,7 @@ export function assessDecision(
   return {
     graderVersion: DECISION_GRADER_VERSION,
     grade: sameAction && amountDelta <= 0.1 ? "good" : acceptable ? "acceptable" : "poor",
+    gradeSource: "heuristic",
     confidence: "low",
     actualAction,
     actualAmount,

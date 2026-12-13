@@ -70,6 +70,32 @@ while (moves < 100) {
 const hands = historyEngine.history();
 assert.equal(hands.length, 1);
 assert(hands[0].actions.some((action) => action.type === "showdown"));
+const latestDecision = historyEngine.latestHeroDecision();
+assert(latestDecision);
+const solverUpgrade = {
+  ...latestDecision.assessment,
+  gradeSource: "solver" as const,
+  solverVersion: 2,
+  confidence: "high" as const,
+  evLoss: 1.25,
+};
+assert(historyEngine.updateHeroDecisionAssessment(
+  latestDecision.historyId,
+  latestDecision.sequence,
+  solverUpgrade,
+));
+assert(!historyEngine.updateHeroDecisionAssessment(
+  latestDecision.historyId,
+  latestDecision.sequence + 100,
+  solverUpgrade,
+));
+const upgradedHands = historyEngine.history();
+assert.equal(
+  upgradedHands[0].actions.find((action) =>
+    action.sequence === latestDecision.sequence,
+  )?.assessment?.gradeSource,
+  "solver",
+);
 assert.equal(hands[0].finalBoard.length, 5);
 assert.equal(hands[0].players.length, 2);
 assert(hands[0].actions.every((action) => action.sequence > 0));
@@ -138,6 +164,9 @@ const gradedHeroActions = hands[0].actions.filter((action) =>
   action.player === "You" && action.assessment,
 );
 assert.equal(progress.gradedDecisions, gradedHeroActions.length);
+const upgradedProgress = tournamentProgress(upgradedHands);
+assert.equal(upgradedProgress.gradeSources.solver, 1);
+assert.equal(upgradedProgress.averageSolverEvLoss, 1);
 assert.equal(
   progress.gradeRates.good + progress.gradeRates.acceptable +
     progress.gradeRates.poor + progress.gradeRates.ungraded,

@@ -20,6 +20,7 @@ import type {
 import {
   assessDecision,
   DECISION_GRADER_VERSION,
+  type DecisionAssessment,
   type DecisionSnapshot,
 } from "@/lib/tournament/grader";
 import type {
@@ -619,6 +620,47 @@ export class StructuredTournamentEngine {
 
   history() {
     return structuredClone(this.completedHistories);
+  }
+
+  latestHeroDecision() {
+    const histories = [
+      ...this.activeHistories.values(),
+      ...this.completedHistories.slice().reverse(),
+    ];
+    for (const history of histories.slice().reverse()) {
+      const action = history.actions.findLast((candidate) =>
+        candidate.player === "You" && candidate.snapshot && candidate.assessment,
+      );
+      if (action?.snapshot && action.assessment) {
+        return structuredClone({
+          historyId: history.id,
+          sequence: action.sequence,
+          snapshot: action.snapshot,
+          assessment: action.assessment,
+          action: action.type as TournamentAction,
+          amount: action.amount,
+        });
+      }
+    }
+    return null;
+  }
+
+  updateHeroDecisionAssessment(
+    historyId: string,
+    sequence: number,
+    assessment: DecisionAssessment,
+  ) {
+    const histories = [
+      ...this.activeHistories.values(),
+      ...this.completedHistories,
+    ];
+    const history = histories.find((candidate) => candidate.id === historyId);
+    const action = history?.actions.find((candidate) =>
+      candidate.player === "You" && candidate.sequence === sequence,
+    );
+    if (!action?.snapshot) return false;
+    action.assessment = structuredClone(assessment);
+    return true;
   }
 
   private beginHandHistory(state: LiveTable, now: number) {

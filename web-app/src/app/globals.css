@@ -686,6 +686,32 @@ a:focus-visible {
   margin-top: 12px;
 }
 
+.progress-stat-list--compact {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.progress-stat-list--compact > div {
+  display: grid;
+  padding: 0;
+  border-bottom: 0;
+  gap: 4px;
+}
+
+.progress-stat-list--compact span {
+  font-size: 9px;
+}
+
+.progress-stat-list--compact strong {
+  font-family: Georgia, serif;
+  font-size: 18px;
+}
+
 .progress-grade-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -730,6 +756,101 @@ a:focus-visible {
 .progress-grade--poor {
   background: #f8e9e4;
   color: #9b4d3e;
+}
+
+.progress-evidence-context {
+  margin: 14px 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.progress-evidence-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 9px;
+}
+
+.progress-evidence-heading span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.progress-evidence-heading strong {
+  color: var(--green-dark);
+  font-family: Georgia, serif;
+  font-size: 18px;
+}
+
+.progress-evidence-track {
+  height: 8px;
+  display: flex;
+  overflow: hidden;
+  background: #e5ebe7;
+  border-radius: 2px;
+}
+
+.progress-evidence-track span {
+  height: 100%;
+}
+
+.progress-evidence-track span[data-level="verified"],
+.progress-evidence-context i[data-level="verified"] {
+  background: var(--green);
+}
+
+.progress-evidence-track span[data-level="provisional"],
+.progress-evidence-context i[data-level="provisional"] {
+  background: var(--amber);
+}
+
+.progress-evidence-context i[data-level="heuristic"] {
+  background: #9aa8a2;
+}
+
+.progress-evidence-context dl {
+  display: grid;
+  gap: 9px;
+  margin: 13px 0 0;
+}
+
+.progress-evidence-context dl > div {
+  display: grid;
+  grid-template-columns: 122px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.progress-evidence-context dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.progress-evidence-context i {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 1px;
+}
+
+.progress-evidence-context dd,
+.progress-evidence-context p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.progress-evidence-context p {
+  margin-top: 11px;
 }
 
 .progress-grade-streets {
@@ -3712,6 +3833,20 @@ a:focus-visible {
 
   .progress-grade-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .progress-stat-list--compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .progress-evidence-context dl > div {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+
+  .progress-evidence-heading {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .progress-grade-streets > div {

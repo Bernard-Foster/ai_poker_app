@@ -75,6 +75,8 @@ export function tournamentProgress(history: TournamentHandHistory[]) {
   const decisionTimes: number[] = [];
   const gradedDecisions: Array<{
     grade: "good" | "acceptable" | "poor" | "ungraded";
+    gradeSource: "heuristic" | "solver-provisional" | "solver";
+    evLoss?: number;
     street: TournamentStreet;
     decisionMs?: number;
   }> = [];
@@ -113,6 +115,8 @@ export function tournamentProgress(history: TournamentHandHistory[]) {
       if (action.assessment) {
         gradedDecisions.push({
           grade: action.assessment.grade,
+          gradeSource: action.assessment.gradeSource ?? "heuristic",
+          evLoss: action.assessment.evLoss,
           street: action.street,
           decisionMs: action.decisionMs,
         });
@@ -162,6 +166,35 @@ export function tournamentProgress(history: TournamentHandHistory[]) {
       poor: gradeCount("poor"),
       ungraded: gradeCount("ungraded"),
     },
+    gradeSources: {
+      solver: gradedDecisions.filter((decision) => decision.gradeSource === "solver").length,
+      solverProvisional: gradedDecisions.filter((decision) => decision.gradeSource === "solver-provisional").length,
+      heuristic: gradedDecisions.filter((decision) => decision.gradeSource === "heuristic").length,
+    },
+    averageSolverEvLoss: averageDecimal(gradedDecisions.flatMap((decision) =>
+      decision.gradeSource.startsWith("solver") && decision.evLoss !== undefined
+        ? [decision.evLoss] : [],
+    )),
+    solverCoverage: gradedDecisions.length > 0
+      ? Math.round(
+        gradedDecisions.filter((decision) => decision.gradeSource.startsWith("solver")).length
+        / gradedDecisions.length * 100,
+      )
+      : 0,
+    verifiedSolverCoverage: gradedDecisions.length > 0
+      ? Math.round(
+        gradedDecisions.filter((decision) => decision.gradeSource === "solver").length
+        / gradedDecisions.length * 100,
+      )
+      : 0,
+    averageVerifiedSolverEvLoss: averageDecimal(gradedDecisions.flatMap((decision) =>
+      decision.gradeSource === "solver" && decision.evLoss !== undefined
+        ? [decision.evLoss] : [],
+    )),
+    averageProvisionalSolverEvLoss: averageDecimal(gradedDecisions.flatMap((decision) =>
+      decision.gradeSource === "solver-provisional" && decision.evLoss !== undefined
+        ? [decision.evLoss] : [],
+    )),
     gradeByStreet: (["preflop", "flop", "turn", "river"] as TournamentStreet[]).map((street) => ({
       street,
       good: gradedDecisions.filter((decision) => decision.street === street && decision.grade === "good").length,
@@ -245,6 +278,12 @@ function localDateKey(timestamp: string) {
 function average(values: number[]) {
   return values.length > 0
     ? Math.round(values.reduce((total, value) => total + value, 0) / values.length)
+    : null;
+}
+
+function averageDecimal(values: number[]) {
+  return values.length > 0
+    ? values.reduce((total, value) => total + value, 0) / values.length
     : null;
 }
 

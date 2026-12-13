@@ -37,7 +37,7 @@ def calculate_equity(request: https_fn.Request) -> https_fn.Response:
     if request.method != "POST":
         return _response({"error": "METHOD_NOT_ALLOWED"}, 405)
 
-    raw_body = request.get_data(cache=False)
+    raw_body = request.get_data(cache=True)
     if len(raw_body) > MAX_BODY_BYTES:
         return _response({"error": "PAYLOAD_TOO_LARGE"}, 413)
 
@@ -62,7 +62,7 @@ def solve_holdem_spot(request: https_fn.Request) -> https_fn.Response:
     if request.method != "POST":
         return _response({"error": "METHOD_NOT_ALLOWED"}, 405)
 
-    raw_body = request.get_data(cache=False)
+    raw_body = request.get_data(cache=True)
     if len(raw_body) > MAX_BODY_BYTES:
         return _response({"error": "PAYLOAD_TOO_LARGE"}, 413)
 

@@ -63,6 +63,63 @@ class MultiStreetSolverServiceTest(unittest.TestCase):
 
         self.assertEqual(solve_holdem(payload), solve_holdem(payload))
 
+    def test_solver_reconstructs_exact_facing_bet_root(self):
+        payload = {
+            **BASE_PAYLOAD,
+            "board": "AcKdQh9s",
+            "pot": 200,
+            "stacks": [900, 900],
+            "rootState": {
+                "actor": 0,
+                "stacks": [900, 900],
+                "contributed": [0, 100],
+                "invested": [50, 150],
+                "pendingBet": 100,
+                "raisesThisStreet": 0,
+                "checked": False,
+                "heroPosition": "BB",
+                "smallBlind": 25,
+                "bigBlind": 50,
+                "ante": 5,
+                "actionHistory": [
+                    {"street": "preflop", "actor": 1, "action": "post", "amount": 30},
+                    {"street": "preflop", "actor": 0, "action": "post", "amount": 55},
+                    {"street": "turn", "actor": 1, "action": "bet", "amount": 100},
+                ],
+            },
+        }
+        solver = HoldemCfrSolver(*parse_holdem_solver_payload(payload))
+
+        self.assertEqual(
+            solver._legal_actions(solver._root_state()),
+            ["fold", "call", "raise-33", "raise-67", "raise-100", "all-in"],
+        )
+        result = solver.solve()
+        self.assertEqual(result["rootState"]["contributed"], [0, 100])
+        self.assertEqual(result["rootState"]["invested"], [50, 150])
+        self.assertEqual(result["rootState"]["pendingBet"], 100)
+        self.assertEqual(result["rootState"]["heroPosition"], "BB")
+        self.assertEqual(result["rootState"]["smallBlind"], 25)
+        self.assertEqual(result["rootState"]["bigBlind"], 50)
+        self.assertEqual(result["rootState"]["ante"], 5)
+        self.assertEqual(len(result["rootState"]["actionHistory"]), 3)
+
+    def test_rejects_inconsistent_root_state(self):
+        root_state = {
+            "actor": 0,
+            "stacks": [800, 900],
+            "contributed": [0, 100],
+            "invested": [100, 100],
+            "pendingBet": 100,
+            "raisesThisStreet": 0,
+            "checked": False,
+            "heroPosition": "SB",
+            "actionHistory": [],
+        }
+
+        with self.assertRaisesRegex(ValueError, "must match"):
+            solve_holdem({**BASE_PAYLOAD, "board": "AcKdQh9s", "rootState": root_state})
+
     def test_solver_reports_finite_convergence_diagnostics(self):
         result = solve_holdem(dict(BASE_PAYLOAD, board="AcKdQh9s"))
 

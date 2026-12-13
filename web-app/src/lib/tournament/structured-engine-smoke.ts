@@ -3,6 +3,7 @@ import { tournamentHistoryToText } from "@/lib/tournament/history";
 import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
 import { historyToReviewTemplates } from "@/lib/tournament/history-review";
 import { tournamentProgress } from "@/lib/tournament/progress";
+import { tournamentSnapshotToSolverRequest } from "@/lib/tournament/solver-request";
 import {
   distributePotAwards,
   StructuredTournamentEngine,
@@ -78,6 +79,17 @@ assert(hands[0].actions.some((action) => action.player === "You" && !!action.act
 const firstGradedAction = hands[0].actions.find((action) => action.player === "You" && action.snapshot);
 assert(firstGradedAction?.snapshot?.legalActions.length);
 assert(firstGradedAction?.snapshot?.players.some((player) => player.templateId));
+const firstSolverRequest = tournamentSnapshotToSolverRequest(
+  firstGradedAction.snapshot,
+  "22+,A2s+,K9s+,QTs+,JTs,T9s,A5o+,KTo+",
+  100,
+  7,
+);
+assert.equal(firstSolverRequest.stacks.length, 2);
+assert.deepEqual(firstSolverRequest.rootState.stacks, firstSolverRequest.stacks);
+assert.equal(firstSolverRequest.rootState.actionHistory.length, firstGradedAction.snapshot.actionHistory.length);
+assert(firstSolverRequest.rootState.smallBlind > 0);
+assert(firstSolverRequest.rootState.bigBlind >= firstSolverRequest.rootState.smallBlind);
 assert(firstGradedAction?.assessment);
 assert.equal(firstGradedAction.snapshot.graderVersion, firstGradedAction.assessment.graderVersion);
 assert.equal(

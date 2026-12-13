@@ -32,7 +32,7 @@ Example: `RL-2.0.1-005`
 | --- | --- | --- | --- | --- |
 | RL-2.1.0-001 | Replace river-root assumptions with a street-agnostic Hold'em CFR state and sampled future board transitions. | Complete for feature validation | `multi_street_solver_service.py`, worker endpoints, `/api/solver` | 20 worker tests and production Next.js build |
 | RL-2.1.0-002 | Add convergence checkpoints, policy drift, EV drift, and a sampled heads-up best-response gap. | Complete for feature validation | Solver service and fixed fixtures | Deterministic diagnostics and 500-iteration benchmark |
-| RL-2.1.0-003 | Add explicit action-history roots, blinds, antes, stack contributions, and hero position. | Planned | Solver request and state model | Reconstructed tournament fixtures |
+| RL-2.1.0-003 | Add exact captured roots with action history, blinds, antes, contributions, stacks, pending bets, and Hero position. | Complete for feature validation | Snapshot v2, solver request mapper, worker root-state contract | 22 worker tests, tournament suite, production build |
 | RL-2.1.0-004 | Integrate solver evidence into decision grading without replacing heuristic fallback. | Planned | Grader, history, Progress | Solver/heuristic source tests |
 | RL-2.1.0-005 | Add the global legal/version footer and reproducible Firebase Hosting deployment target. | Complete for deployment | `layout.tsx`, `globals.css`, `firebase.json`, API proxies | Responsive preview, production builds, Firebase dry run |
 

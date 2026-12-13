@@ -95,6 +95,42 @@ class EquityHttpTest(unittest.TestCase):
         self.assertIn(body["quality"]["status"], ("preliminary", "converged"))
         self.assertEqual(len(body["convergence"]), 4)
 
+        captured_status, captured = self.post(
+            {
+                "hero": "AsAh",
+                "opponentRange": "72o",
+                "board": "AcKdQh9s",
+                "pot": 200,
+                "stacks": [900, 900],
+                "iterations": 100,
+                "seed": 8,
+                "rootState": {
+                    "actor": 0,
+                    "stacks": [900, 900],
+                    "contributed": [0, 100],
+                    "invested": [50, 150],
+                    "pendingBet": 100,
+                    "raisesThisStreet": 0,
+                    "checked": False,
+                    "heroPosition": "BB",
+                    "smallBlind": 25,
+                    "bigBlind": 50,
+                    "ante": 5,
+                    "actionHistory": [
+                        {"street": "preflop", "actor": 1, "action": "post", "amount": 30},
+                        {"street": "preflop", "actor": 0, "action": "post", "amount": 55},
+                        {"street": "turn", "actor": 1, "action": "bet", "amount": 100},
+                    ],
+                },
+            },
+            path="/solver",
+        )
+        self.assertEqual(captured_status, 200)
+        self.assertEqual(captured["rootState"]["pendingBet"], 100)
+        self.assertEqual(captured["rootState"]["heroPosition"], "BB")
+        self.assertEqual(len(captured["rootState"]["actionHistory"]), 3)
+        self.assertNotIn("check", [item["action"] for item in captured["strategy"]])
+
     def test_invalid_request_returns_400(self) -> None:
         status, body = self.post(
             {"ranges": ["AA"], "board": "", "iterations": 100}

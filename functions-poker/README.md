@@ -50,7 +50,7 @@ A board must contain 0, 3, 4, or 5 cards. Requests support 2-9 players and 100-1
 }
 ```
 
-The street-agnostic solver accepts preflop, flop, turn, or river roots and externally samples compatible remaining board cards. Responses include deterministic convergence checkpoints plus a `quality` summary. The sampled best-response gap is measured only against the current heads-up abstraction and exact Hero hand; it is not exact game-tree exploitability. Its current scope remains one Hero hand versus one opponent range, fixed pot bet sizes, and one re-raise per street. It is not multiway or ICM-aware.
+The street-agnostic solver accepts preflop, flop, turn, or river roots and externally samples compatible remaining board cards. An optional `rootState` preserves captured actor, stacks, investments, current-street contributions, pending bet, checked state, blinds, antes, Hero position, and action history. Responses include deterministic convergence checkpoints plus a `quality` summary. The sampled best-response gap is measured only against the current heads-up abstraction and exact Hero hand; it is not exact game-tree exploitability. Its current scope remains one Hero hand versus one opponent range, fixed pot bet sizes, and one re-raise per street. It is not multiway or ICM-aware.
 
 ## Deploy to Firebase
 

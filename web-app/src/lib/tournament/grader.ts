@@ -15,13 +15,21 @@ export type DecisionSnapshotPlayer = {
   isHero: boolean;
   stack: number;
   contribution: number;
+  streetContribution: number;
   folded: boolean;
   templateId?: string;
   botType?: string;
 };
 
+export type DecisionSnapshotAction = {
+  street: TournamentStreet;
+  actor: number;
+  action: "post" | "fold" | "check" | "call" | "bet" | "raise" | "all-in";
+  amount: number;
+};
+
 export type DecisionSnapshot = {
-  schemaVersion: 1;
+  schemaVersion: 2;
   graderVersion: number;
   tournamentId: string;
   tableId: string;
@@ -32,9 +40,16 @@ export type DecisionSnapshot = {
   heroCards: PublicCard[];
   heroSeat: number;
   buttonSeat: number;
+  heroPosition: string;
+  smallBlind: number;
+  bigBlind: number;
+  ante: number;
   activePlayers: number;
   potBefore: number;
   amountToCall: number;
+  raisesThisStreet: number;
+  checkedThisStreet: boolean;
+  actionHistory: DecisionSnapshotAction[];
   legalActions: DecisionLegalAction[];
   players: DecisionSnapshotPlayer[];
   startedAt: string;

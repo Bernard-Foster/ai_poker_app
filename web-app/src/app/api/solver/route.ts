@@ -18,6 +18,25 @@ const solverRequestSchema = z.object({
   ]),
   iterations: z.number().int().min(100).max(100_000).default(10_000),
   seed: z.number().int().default(0),
+  rootState: z.object({
+    actor: z.literal(0),
+    stacks: z.tuple([z.number().int().positive(), z.number().int().positive()]),
+    contributed: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]),
+    invested: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]),
+    pendingBet: z.number().int().nonnegative(),
+    raisesThisStreet: z.number().int().nonnegative().max(1),
+    checked: z.boolean(),
+    heroPosition: z.string().trim().min(1).max(16),
+    smallBlind: z.number().int().nonnegative(),
+    bigBlind: z.number().int().nonnegative(),
+    ante: z.number().int().nonnegative(),
+    actionHistory: z.array(z.object({
+      street: z.enum(["preflop", "flop", "turn", "river"]),
+      actor: z.union([z.literal(0), z.literal(1)]),
+      action: z.enum(["post", "fold", "check", "call", "bet", "raise", "all-in"]),
+      amount: z.number().int().nonnegative(),
+    })).max(256).default([]),
+  }).optional(),
 });
 
 export async function POST(request: Request) {

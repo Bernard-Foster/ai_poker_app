@@ -27,6 +27,22 @@ class SolverScenario:
 
 
 @dataclass(frozen=True)
+class SolverRootState:
+    actor: int
+    stacks: tuple[int, int]
+    contributed: tuple[int, int]
+    invested: tuple[int, int]
+    pending_bet: int
+    raises_this_street: int
+    checked: bool
+    hero_position: str
+    small_blind: int
+    big_blind: int
+    ante: int
+    action_history: tuple[tuple[str, int, str, int], ...]
+
+
+@dataclass(frozen=True)
 class SolverState:
     actor: int
     pot: int
@@ -50,6 +66,7 @@ class HoldemCfrSolver:
         stacks: tuple[int, int],
         iterations: int,
         seed: int,
+        root_state: SolverRootState | None = None,
     ) -> None:
         self.hero_hand = hero_hand
         self.opponent_range = opponent_range
@@ -57,6 +74,7 @@ class HoldemCfrSolver:
         self.pot = pot
         self.stacks = stacks
         self.iterations = iterations
+        self.root_state = root_state
         self.random = random.Random(seed)
         self.regrets: dict[tuple[str, str], list[float]] = {}
         self.strategy_sums: dict[tuple[str, str], list[float]] = {}
@@ -85,6 +103,15 @@ class HoldemCfrSolver:
     @staticmethod
     def _board_key(board: tuple[Card, ...]) -> str:
         return "".join(repr(card) for card in board)
+
+    def _root_history(self) -> str:
+        if self.root_state is None or not self.root_state.action_history:
+            return "root"
+        encoded = ",".join(
+            f"{street}:{actor}:{action}:{amount}"
+            for street, actor, action, amount in self.root_state.action_history
+        )
+        return f"root[{encoded}]"
 
     def _street_name(self, board_size: int | None = None) -> str:
         return STREETS[len(self.initial_board) if board_size is None else board_size]
@@ -141,15 +168,27 @@ class HoldemCfrSolver:
         return f"{prefix}-{int(fraction * 100)}", target
 
     def _root_state(self) -> SolverState:
+        if self.root_state is None:
+            return SolverState(
+                actor=0,
+                pot=self.pot,
+                stacks=self.stacks,
+                contributed=(0, 0),
+                invested=(0, 0),
+                pending_bet=0,
+                raises_this_street=0,
+                checked=False,
+                board=self.initial_board,
+            )
         return SolverState(
-            actor=0,
+            actor=self.root_state.actor,
             pot=self.pot,
-            stacks=self.stacks,
-            contributed=(0, 0),
-            invested=(0, 0),
-            pending_bet=0,
-            raises_this_street=0,
-            checked=False,
+            stacks=self.root_state.stacks,
+            contributed=self.root_state.contributed,
+            invested=self.root_state.invested,
+            pending_bet=self.root_state.pending_bet,
+            raises_this_street=self.root_state.raises_this_street,
+            checked=self.root_state.checked,
             board=self.initial_board,
         )
 
@@ -466,7 +505,7 @@ class HoldemCfrSolver:
                 totals[index] += self._evaluate_average_strategy(
                     self._apply_action(self._root_state(), action, scenario.runout),
                     scenario,
-                    f"root/{action}",
+                    f"{self._root_history()}/{action}",
                     action,
                 )
         return [round(total / len(scenarios), 3) for total in totals]
@@ -556,10 +595,10 @@ class HoldemCfrSolver:
         opponent_best = 0.0
         for scenario in scenarios:
             hero_best += self._best_response_value(
-                self._root_state(), scenario, 0, "root", "check", rng
+                self._root_state(), scenario, 0, self._root_history(), "check", rng
             )
             opponent_best += self._best_response_value(
-                self._root_state(), scenario, 1, "root", "check", rng
+                self._root_state(), scenario, 1, self._root_history(), "check", rng
             )
         return max(0.0, round((hero_best - opponent_best) / (2 * len(scenarios)), 3))
 
@@ -567,7 +606,11 @@ class HoldemCfrSolver:
         random_state = self.random.getstate()
         try:
             root_actions = self._legal_actions(self._root_state())
-            root_key = self._info_key(self._root_state(), "root", self.hero_hand)
+            root_key = self._info_key(
+                self._root_state(),
+                self._root_history(),
+                self.hero_hand,
+            )
             current_policy = self._policy_snapshot()
             root_strategy = current_policy.get(
                 root_key,
@@ -647,7 +690,7 @@ class HoldemCfrSolver:
                     self.hero_hand,
                     scenario,
                     (1.0, 1.0),
-                    "root",
+                    self._root_history(),
                     None,
                     traverser,
                 )
@@ -655,7 +698,11 @@ class HoldemCfrSolver:
                 self._record_convergence_checkpoint(iteration)
 
         root_actions = self._legal_actions(self._root_state())
-        root_key = self._info_key(self._root_state(), "root", self.hero_hand)
+        root_key = self._info_key(
+            self._root_state(),
+            self._root_history(),
+            self.hero_hand,
+        )
         sums = self.strategy_sums.get(root_key, [0.0] * len(root_actions))
         total = sum(sums)
         strategy = (
@@ -671,6 +718,34 @@ class HoldemCfrSolver:
             "street": self._street_name(),
             "iterations": self.iterations,
             "heroHand": self._hand_key(self.hero_hand),
+            "rootState": {
+                "actor": self._root_state().actor,
+                "stacks": list(self._root_state().stacks),
+                "contributed": list(self._root_state().contributed),
+                "invested": list(self._root_state().invested),
+                "pendingBet": self._root_state().pending_bet,
+                "raisesThisStreet": self._root_state().raises_this_street,
+                "checked": self._root_state().checked,
+                "heroPosition": (
+                    self.root_state.hero_position if self.root_state else "unknown"
+                ),
+                "smallBlind": self.root_state.small_blind if self.root_state else 0,
+                "bigBlind": self.root_state.big_blind if self.root_state else 0,
+                "ante": self.root_state.ante if self.root_state else 0,
+                "actionHistory": (
+                    [
+                        {
+                            "street": street,
+                            "actor": actor,
+                            "action": action,
+                            "amount": amount,
+                        }
+                        for street, actor, action, amount in self.root_state.action_history
+                    ]
+                    if self.root_state
+                    else []
+                ),
+            },
             "strategy": [
                 {
                     "action": action,
@@ -703,6 +778,7 @@ def parse_holdem_solver_payload(
     tuple[int, int],
     int,
     int,
+    SolverRootState | None,
 ]:
     if not isinstance(payload, dict):
         raise ValueError("Request body must be a JSON object.")
@@ -739,6 +815,97 @@ def parse_holdem_solver_payload(
     if not isinstance(seed, int) or isinstance(seed, bool):
         raise ValueError("seed must be an integer.")
 
+    root_state: SolverRootState | None = None
+    root_payload = payload.get("rootState")
+    if root_payload is not None:
+        if not isinstance(root_payload, dict):
+            raise ValueError("rootState must be an object.")
+        actor = root_payload.get("actor")
+        root_stacks = root_payload.get("stacks")
+        contributed = root_payload.get("contributed")
+        invested = root_payload.get("invested")
+        pending_bet = root_payload.get("pendingBet")
+        raises_this_street = root_payload.get("raisesThisStreet")
+        checked = root_payload.get("checked")
+        hero_position = root_payload.get("heroPosition", "unknown")
+        small_blind = root_payload.get("smallBlind", 0)
+        big_blind = root_payload.get("bigBlind", 0)
+        ante = root_payload.get("ante", 0)
+        history_payload = root_payload.get("actionHistory", [])
+        if actor != 0:
+            raise ValueError("rootState.actor must be 0 because Hero is the solver actor.")
+        for field_name, values, allow_zero in (
+            ("stacks", root_stacks, False),
+            ("contributed", contributed, True),
+            ("invested", invested, True),
+        ):
+            if not isinstance(values, list) or len(values) != 2 or not all(
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and (value >= 0 if allow_zero else value > 0)
+                for value in values
+            ):
+                qualifier = "non-negative" if allow_zero else "positive"
+                raise ValueError(f"rootState.{field_name} must contain two {qualifier} integers.")
+        if tuple(root_stacks) != (stacks[0], stacks[1]):
+            raise ValueError("rootState.stacks must match the top-level stacks.")
+        if (
+            not isinstance(pending_bet, int)
+            or isinstance(pending_bet, bool)
+            or pending_bet < 0
+            or not isinstance(raises_this_street, int)
+            or isinstance(raises_this_street, bool)
+            or not 0 <= raises_this_street <= MAX_RAISES_PER_STREET
+            or not isinstance(checked, bool)
+            or not isinstance(hero_position, str)
+            or not hero_position.strip()
+            or len(hero_position) > 16
+            or any(
+                not isinstance(value, int) or isinstance(value, bool) or value < 0
+                for value in (small_blind, big_blind, ante)
+            )
+        ):
+            raise ValueError("rootState has invalid betting, blind, or position fields.")
+        if any(contribution > investment for contribution, investment in zip(contributed, invested)):
+            raise ValueError("rootState.contributed cannot exceed invested chips.")
+        if pending_bet != max(contributed):
+            raise ValueError("rootState.pendingBet must equal the largest street contribution.")
+        if not isinstance(history_payload, list) or len(history_payload) > 256:
+            raise ValueError("rootState.actionHistory must be an array of at most 256 actions.")
+        action_history: list[tuple[str, int, str, int]] = []
+        allowed_actions = {"post", "fold", "check", "call", "bet", "raise", "all-in"}
+        for item in history_payload:
+            if not isinstance(item, dict):
+                raise ValueError("Each rootState.actionHistory entry must be an object.")
+            street = item.get("street")
+            history_actor = item.get("actor")
+            action = item.get("action")
+            amount = item.get("amount", 0)
+            if (
+                street not in STREETS.values()
+                or history_actor not in (0, 1)
+                or action not in allowed_actions
+                or not isinstance(amount, int)
+                or isinstance(amount, bool)
+                or amount < 0
+            ):
+                raise ValueError("rootState.actionHistory contains an invalid action.")
+            action_history.append((street, history_actor, action, amount))
+        root_state = SolverRootState(
+            actor=actor,
+            stacks=(root_stacks[0], root_stacks[1]),
+            contributed=(contributed[0], contributed[1]),
+            invested=(invested[0], invested[1]),
+            pending_bet=pending_bet,
+            raises_this_street=raises_this_street,
+            checked=checked,
+            hero_position=hero_position.strip(),
+            small_blind=small_blind,
+            big_blind=big_blind,
+            ante=ante,
+            action_history=tuple(action_history),
+        )
+
     hero_cards = frozenset(Card.parse(hero.replace(" ", "")))
     board_cards = tuple(Card.parse(board_text)) if board_text else ()
     if len(hero_cards) != 2:
@@ -756,6 +923,7 @@ def parse_holdem_solver_payload(
         (stacks[0], stacks[1]),
         iterations,
         seed,
+        root_state,
     )
 
 

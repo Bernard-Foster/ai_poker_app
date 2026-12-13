@@ -8,7 +8,7 @@ function snapshot(
   overrides: Partial<DecisionSnapshot> = {},
 ): DecisionSnapshot {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     graderVersion: 1,
     tournamentId: "grader-smoke",
     tableId: "table-1",
@@ -26,9 +26,18 @@ function snapshot(
     ],
     heroSeat: 0,
     buttonSeat: 0,
+    heroPosition: "SB",
+    smallBlind: 50,
+    bigBlind: 100,
+    ante: 0,
     activePlayers: 2,
     potBefore: 900,
     amountToCall: 100,
+    raisesThisStreet: 1,
+    checkedThisStreet: false,
+    actionHistory: [
+      { street: "flop", actor: 1, action: "bet", amount: 100 },
+    ],
     legalActions: [
       { type: "fold" },
       { type: "call", minAmount: 100 },
@@ -41,6 +50,7 @@ function snapshot(
         isHero: true,
         stack: 2_000,
         contribution: 100,
+        streetContribution: 0,
         folded: false,
       },
       {
@@ -49,6 +59,7 @@ function snapshot(
         isHero: false,
         stack: 2_000,
         contribution: 200,
+        streetContribution: 100,
         folded: false,
         templateId: "loose-aggressive-1",
         botType: "Loose Aggressive",

@@ -414,9 +414,34 @@ export class StructuredTournamentEngine {
       totalChips: number;
     } | null>;
     const legalActions = this.legalActions(state);
-    const actionSequence = (this.activeHistories.get(state.id)?.actions.length ?? 0) + 1;
+    const history = this.activeHistories.get(state.id);
+    const actionSequence = (history?.actions.length ?? 0) + 1;
+    const solverActions = (history?.actions ?? []).flatMap((action) => {
+      if (action.type === "deal" || action.type === "showdown" || action.seat === undefined) return [];
+      const contribution = action.stackBefore !== undefined && action.stackAfter !== undefined
+        ? Math.max(0, action.stackBefore - action.stackAfter)
+        : action.amount ?? 0;
+      return [{
+        street: action.street,
+        actor: action.seat === this.heroSeat ? 0 : 1,
+        action: action.type === "post" ? "post" as const : action.type,
+        amount: contribution,
+      }];
+    });
+    const streetActions = solverActions.filter((action) => action.street === street);
+    const streetContributions = [
+      streetActions.filter((action) => action.actor === 0).reduce((total, action) => total + action.amount, 0),
+      streetActions.filter((action) => action.actor === 1).reduce((total, action) => total + action.amount, 0),
+    ];
+    const aggressionCount = streetActions.filter((action) =>
+      action.action === "bet" || action.action === "raise",
+    ).length;
+    const heroPosition = state.id === this.heroTableId && this.heroSeat === state.table.button()
+      ? "SB"
+      : "BB";
+    const level = this.currentLevel();
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       graderVersion: DECISION_GRADER_VERSION,
       tournamentId: this.id,
       tableId: state.id,
@@ -427,9 +452,16 @@ export class StructuredTournamentEngine {
       heroCards: (state.table.holeCards()[this.heroSeat] ?? []).map(cardToPublic),
       heroSeat: this.heroSeat,
       buttonSeat: state.table.button(),
+      heroPosition,
+      smallBlind: level.smallBlind,
+      bigBlind: level.bigBlind,
+      ante: level.ante,
       activePlayers: state.table.numActivePlayers(),
       potBefore,
       amountToCall: legalActions.find((action) => action.type === "call")?.minAmount ?? 0,
+      raisesThisStreet: Math.max(0, aggressionCount - 1),
+      checkedThisStreet: streetActions.some((action) => action.action === "check"),
+      actionHistory: solverActions,
       legalActions,
       players: seats.flatMap((seat, seatIndex) => {
         if (!seat || seat.totalChips <= 0) return [];
@@ -439,6 +471,7 @@ export class StructuredTournamentEngine {
           isHero: seatIndex === this.heroSeat,
           stack: seat.stack,
           contribution: seat.totalChips - seat.stack,
+          streetContribution: streetContributions[seatIndex === this.heroSeat ? 0 : 1] ?? 0,
           folded: state.foldedSeats.has(seatIndex),
           templateId: state.templates[seatIndex]?.id,
           botType: state.templates[seatIndex]?.name,

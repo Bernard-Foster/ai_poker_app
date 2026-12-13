@@ -1,6 +1,6 @@
 # PokerKit Worker
 
-This Firebase Python codebase owns range-versus-range Hold'em equity and RiverLab's heads-up river solver foundation. The React app calls them through `/api/equity` and `/api/solver`.
+This Firebase Python codebase owns range-versus-range Hold'em equity and RiverLab's heads-up, street-agnostic Hold'em solver. The React app calls them through `/api/equity` and `/api/solver`.
 
 ## Local Test
 
@@ -10,7 +10,7 @@ Use a supported Python 3.13+ environment:
 cd functions-poker
 python3.13 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m unittest test_equity_service.py test_solver_service.py test_equity_http.py -v
+.venv/bin/python -m unittest test_equity_service.py test_solver_service.py test_multi_street_solver_service.py test_equity_http.py -v
 .venv/bin/python dev_server.py
 ```
 
@@ -50,14 +50,14 @@ A board must contain 0, 3, 4, or 5 cards. Requests support 2-9 players and 100-1
 }
 ```
 
-The 2.0.1 solver is restricted to heads-up river decisions with a fixed one-bet tree. It is not a multi-street, multiway, ICM-aware, or exploitability-complete solver.
+The street-agnostic solver accepts preflop, flop, turn, or river roots and externally samples compatible remaining board cards. Its current abstraction remains heads-up, one Hero hand versus one opponent range, fixed pot bet sizes, and one re-raise per street. It is not multiway, ICM-aware, or exploitability-complete, and convergence validation remains in progress.
 
 ## Deploy to Firebase
 
 From the repository root:
 
 ```bash
-firebase deploy --only functions:calculate_equity,functions:solve_river_spot
+firebase deploy --only functions:calculate_equity,functions:solve_holdem_spot
 ```
 
 Set `POKER_EQUITY_ENDPOINT` and `POKER_SOLVER_ENDPOINT` in the Next.js deployment to the deployed HTTPS URLs. If unset, Next.js uses local worker routes.

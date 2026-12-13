@@ -4,9 +4,22 @@ RiverLab follows [Semantic Versioning](https://semver.org/) and [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- `RL-2.1.0-001`: Street-agnostic Hold'em solver roots for preflop, flop, turn, and river using blocker-safe external runout sampling and street transitions.
+- Alternating external-sampling CFR and rollout-based action EV evaluation for bounded multi-street runtime.
+- All-street solver contract and HTTP tests.
+
+### Changed
+
+- `/solver` now routes to the `solve_holdem` implementation and accepts 0, 3, 4, or 5 public cards.
+- The Firebase export is named `solve_holdem_spot` to match its all-street scope.
+
+### Pending
+
 - Connect verified solver evidence to tournament decision grading.
-- Add CFR convergence and exploitability reporting.
-- Extend the solver abstraction to turn and flop chance sampling.
+- Add CFR convergence and best-response exploitability reporting.
+- Add explicit pre-existing action histories, blinds, antes, multiway ranges, side pots, and ICM.
 
 ## [2.0.1] - 2026-12-12
 

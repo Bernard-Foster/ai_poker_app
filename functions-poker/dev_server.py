@@ -4,7 +4,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from equity_service import calculate_holdem_equity
-from solver_service import solve_river
+from multi_street_solver_service import solve_holdem
 
 
 class EquityHandler(BaseHTTPRequestHandler):
@@ -36,7 +36,7 @@ class EquityHandler(BaseHTTPRequestHandler):
             result = (
                 calculate_holdem_equity(request)
                 if self.path == "/equity"
-                else solve_river(request)
+                else solve_holdem(request)
             )
             self._respond(200, result)
         except (json.JSONDecodeError, TypeError, ValueError) as error:

@@ -6,7 +6,7 @@ from typing import Any
 from firebase_functions import https_fn, options
 
 from equity_service import calculate_holdem_equity
-from solver_service import solve_river
+from multi_street_solver_service import solve_holdem
 
 MAX_BODY_BYTES = 16 * 1024
 
@@ -56,7 +56,7 @@ def calculate_equity(request: https_fn.Request) -> https_fn.Response:
     timeout_sec=120,
     max_instances=10,
 )
-def solve_river_spot(request: https_fn.Request) -> https_fn.Response:
+def solve_holdem_spot(request: https_fn.Request) -> https_fn.Response:
     if request.method == "OPTIONS":
         return _response({"ok": True})
     if request.method != "POST":
@@ -68,7 +68,7 @@ def solve_river_spot(request: https_fn.Request) -> https_fn.Response:
 
     try:
         payload = request.get_json(silent=False)
-        return _response(solve_river(payload))
+        return _response(solve_holdem(payload))
     except (TypeError, ValueError) as error:
         return _response({"error": "INVALID_REQUEST", "message": str(error)}, 400)
     except Exception as error:  # PokerKit can raise specialized card/range errors.

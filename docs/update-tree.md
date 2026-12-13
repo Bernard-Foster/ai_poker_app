@@ -26,14 +26,21 @@ Example: `RL-2.0.1-005`
 | RL-2.0.1-006 | Expose solver through local, Firebase, and Next.js boundaries. | Complete | Worker handlers, `/api/solver` | HTTP tests and production build |
 | RL-2.0.1-007 | Establish release versioning and documented technical boundaries. | Complete | Changelog, release notes, package metadata | Diff and release audit |
 
+## 2.1.0 Multi-Street Solver
+
+| ID | Update | Status | Primary Surfaces | Validation |
+| --- | --- | --- | --- | --- |
+| RL-2.1.0-001 | Replace river-root assumptions with a street-agnostic Hold'em CFR state and sampled future board transitions. | Complete for feature validation | `multi_street_solver_service.py`, worker endpoints, `/api/solver` | 17 worker tests and production Next.js build |
+| RL-2.1.0-002 | Add convergence and best-response exploitability diagnostics. | Planned | Solver service and fixed fixtures | Reproducible quality thresholds |
+| RL-2.1.0-003 | Add explicit action-history roots, blinds, antes, stack contributions, and hero position. | Planned | Solver request and state model | Reconstructed tournament fixtures |
+| RL-2.1.0-004 | Integrate solver evidence into decision grading without replacing heuristic fallback. | Planned | Grader, history, Progress | Solver/heuristic source tests |
+
 ## Planned
 
 | Target | Update | Status | Entry Criterion |
 | --- | --- | --- | --- |
-| 2.1.0 | Add solver convergence and best-response exploitability metrics. | Planned | Reproducible thresholds on fixed fixtures |
-| 2.1.0 | Map supported tournament river decisions to explicit ranges and solver evidence. | Planned | Range policy and end-to-end grading contract |
-| 2.2.0 | Add turn chance sampling and a second betting round. | Planned | Valid chance-node and card-conservation tests |
-| 2.3.0 | Add flop-to-river transitions and richer betting abstractions. | Planned | Bounded runtime and convergence evidence |
+| 2.2.0 | Add multiway ranges and side-pot/ICM abstractions. | Planned | Tournament contract and range compatibility tests |
+| 2.3.0 | Expand betting and raise abstractions with larger convergence benchmarks. | Planned | Bounded runtime and exploitability evidence |
 
 ## Update Workflow
 

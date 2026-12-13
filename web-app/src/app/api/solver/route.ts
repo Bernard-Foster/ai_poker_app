@@ -4,7 +4,8 @@ import { z } from "zod";
 const cardRank = "AKQJT98765432";
 const cardSuit = "shdc";
 const handPattern = new RegExp(`^[${cardRank}][${cardSuit}][${cardRank}][${cardSuit}]$`);
-const boardPattern = new RegExp(`^(?:[${cardRank}][${cardSuit}]){5}$`);
+const cardPattern = `[${cardRank}][${cardSuit}]`;
+const boardPattern = new RegExp(`^(?:|(?:${cardPattern}){3,5})$`);
 
 const solverRequestSchema = z.object({
   hero: z.string().regex(handPattern),

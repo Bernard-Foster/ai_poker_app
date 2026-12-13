@@ -74,6 +74,24 @@ class EquityHttpTest(unittest.TestCase):
             places=10,
         )
 
+    def test_solver_accepts_an_earlier_street_board(self) -> None:
+        status, body = self.post(
+            {
+                "hero": "AsAh",
+                "opponentRange": "72o",
+                "board": "AcKdQh9s",
+                "pot": 100,
+                "stacks": [1000, 1000],
+                "iterations": 100,
+                "seed": 7,
+            },
+            path="/solver",
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["street"], "turn")
+        self.assertEqual(body["solverVersion"], 2)
+
     def test_invalid_request_returns_400(self) -> None:
         status, body = self.post(
             {"ranges": ["AA"], "board": "", "iterations": 100}

@@ -1,0 +1,587 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+import random
+from typing import Any
+
+from pokerkit import Card, StandardHighHand, parse_range
+
+SOLVER_VERSION = 2
+MAX_ITERATIONS = 100_000
+DEFAULT_ITERATIONS = 10_000
+BET_FRACTIONS = (0.33, 0.67, 1.0, None)
+STREETS = {0: "preflop", 3: "flop", 4: "turn", 5: "river"}
+MAX_RAISES_PER_STREET = 1
+MAX_EV_SAMPLES = 200
+
+
+@dataclass(frozen=True)
+class SolverScenario:
+    opponent_hand: frozenset[Card]
+    runout: tuple[Card, ...]
+
+
+@dataclass(frozen=True)
+class SolverState:
+    actor: int
+    pot: int
+    stacks: tuple[int, int]
+    contributed: tuple[int, int]
+    invested: tuple[int, int]
+    pending_bet: int
+    raises_this_street: int
+    checked: bool
+    board: tuple[Card, ...]
+    terminal: bool = False
+
+
+class HoldemCfrSolver:
+    def __init__(
+        self,
+        hero_hand: frozenset[Card],
+        opponent_range: tuple[frozenset[Card], ...],
+        board: tuple[Card, ...],
+        pot: int,
+        stacks: tuple[int, int],
+        iterations: int,
+        seed: int,
+    ) -> None:
+        self.hero_hand = hero_hand
+        self.opponent_range = opponent_range
+        self.initial_board = board
+        self.pot = pot
+        self.stacks = stacks
+        self.iterations = iterations
+        self.random = random.Random(seed)
+        self.regrets: dict[tuple[str, str], list[float]] = {}
+        self.strategy_sums: dict[tuple[str, str], list[float]] = {}
+        self.hand_strength_cache: dict[str, StandardHighHand] = {}
+        blocked = hero_hand | set(board)
+        self.compatible_opponents = tuple(
+            hand for hand in opponent_range
+            if len(hand) == 2 and not hand.intersection(blocked)
+        )
+        if not self.compatible_opponents:
+            raise ValueError("Opponent range has no legal combos after removing blockers.")
+        self.scenarios: list[SolverScenario] = []
+
+    @staticmethod
+    def _replace(values: tuple[int, int], index: int, value: int) -> tuple[int, int]:
+        result = list(values)
+        result[index] = value
+        return result[0], result[1]
+
+    @staticmethod
+    def _hand_key(cards: frozenset[Card]) -> str:
+        return "".join(sorted(repr(card) for card in cards))
+
+    @staticmethod
+    def _board_key(board: tuple[Card, ...]) -> str:
+        return "".join(repr(card) for card in board)
+
+    def _street_name(self, board_size: int | None = None) -> str:
+        return STREETS[len(self.initial_board) if board_size is None else board_size]
+
+    def _strategy(self, key: tuple[str, str], action_count: int) -> list[float]:
+        regrets = self.regrets.setdefault(key, [0.0] * action_count)
+        positives = [max(value, 0.0) for value in regrets]
+        total = sum(positives)
+        if total > 0:
+            return [value / total for value in positives]
+        return [1 / action_count] * action_count
+
+    def _legal_actions(self, state: SolverState) -> list[str]:
+        actor = state.actor
+        gap = max(0, state.pending_bet - state.contributed[actor])
+        actions: list[str] = []
+        if gap > 0:
+            actions.append("fold")
+            actions.append("call")
+            if state.raises_this_street < MAX_RAISES_PER_STREET:
+                actions.extend(self._available_aggression_labels(state, raising=True))
+            return actions
+
+        actions.append("check")
+        actions.extend(self._available_aggression_labels(state, raising=False))
+        return actions
+
+    def _available_aggression_labels(
+        self,
+        state: SolverState,
+        raising: bool,
+    ) -> list[str]:
+        actions: list[str] = []
+        actor = state.actor
+        for fraction in BET_FRACTIONS:
+            label, amount = self._aggression_amount(state, fraction, raising)
+            if amount > 0 and label not in actions:
+                actions.append(label)
+        return actions
+
+    def _aggression_amount(
+        self,
+        state: SolverState,
+        fraction: float | None,
+        raising: bool,
+    ) -> tuple[str, int]:
+        actor = state.actor
+        stack = state.stacks[actor]
+        prefix = "raise" if raising else "bet"
+        if fraction is None:
+            return "all-in", stack
+        gap = max(0, state.pending_bet - state.contributed[actor]) if raising else 0
+        target = min(stack, gap + max(1, round(state.pot * fraction)))
+        return f"{prefix}-{int(fraction * 100)}", target
+
+    def _root_state(self) -> SolverState:
+        return SolverState(
+            actor=0,
+            pot=self.pot,
+            stacks=self.stacks,
+            contributed=(0, 0),
+            invested=(0, 0),
+            pending_bet=0,
+            raises_this_street=0,
+            checked=False,
+            board=self.initial_board,
+        )
+
+    def _sample_runout(self, opponent_hand: frozenset[Card]) -> tuple[Card, ...]:
+        missing = 5 - len(self.initial_board)
+        if missing == 0:
+            return ()
+        blocked = self.hero_hand | opponent_hand | set(self.initial_board)
+        deck_text = "".join(
+            f"{rank}{suit}"
+            for rank in "23456789TJQKA"
+            for suit in "cdhs"
+        )
+        deck = tuple(card for card in Card.parse(deck_text) if card not in blocked)
+        return tuple(self.random.sample(deck, missing))
+
+    def _advance_street(self, state: SolverState, runout: tuple[Card, ...]) -> SolverState:
+        cards_needed = 3 if len(state.board) == 0 else 1
+        dealt = len(state.board) - len(self.initial_board)
+        if dealt < 0 or dealt + cards_needed > len(runout):
+            raise RuntimeError("Solver chance sample does not contain the required runout.")
+        next_board = state.board + runout[dealt:dealt + cards_needed]
+        terminal = len(next_board) == 5
+        return SolverState(
+            actor=0,
+            pot=state.pot,
+            stacks=state.stacks,
+            contributed=(0, 0),
+            invested=state.invested,
+            pending_bet=0,
+            raises_this_street=0,
+            checked=False,
+            board=next_board,
+            terminal=terminal,
+        )
+
+    def _complete_betting_round(
+        self,
+        state: SolverState,
+        runout: tuple[Card, ...],
+    ) -> SolverState:
+        if len(state.board) == 5:
+            return SolverState(
+                state.actor,
+                state.pot,
+                state.stacks,
+                state.contributed,
+                state.invested,
+                0,
+                state.raises_this_street,
+                True,
+                state.board,
+                True,
+            )
+        return self._advance_street(state, runout)
+
+    def _apply_action(
+        self,
+        state: SolverState,
+        action: str,
+        runout: tuple[Card, ...],
+    ) -> SolverState:
+        actor = state.actor
+        opponent = 1 - actor
+        if action == "check":
+            if state.checked:
+                return self._complete_betting_round(state, runout)
+            return SolverState(
+                opponent,
+                state.pot,
+                state.stacks,
+                state.contributed,
+                state.invested,
+                0,
+                state.raises_this_street,
+                True,
+                state.board,
+            )
+
+        if action == "fold":
+            return SolverState(
+                opponent,
+                state.pot,
+                state.stacks,
+                state.contributed,
+                state.invested,
+                0,
+                state.raises_this_street,
+                False,
+                state.board,
+                True,
+            )
+
+        if action == "call":
+            gap = max(0, state.pending_bet - state.contributed[actor])
+            amount = min(state.stacks[actor], gap)
+            stacks = self._replace(state.stacks, actor, state.stacks[actor] - amount)
+            contributed = self._replace(
+                state.contributed,
+                actor,
+                state.contributed[actor] + amount,
+            )
+            invested = self._replace(
+                state.invested,
+                actor,
+                state.invested[actor] + amount,
+            )
+            called = SolverState(
+                actor,
+                state.pot + amount,
+                stacks,
+                contributed,
+                invested,
+                max(contributed),
+                state.raises_this_street,
+                False,
+                state.board,
+            )
+            return self._complete_betting_round(called, runout)
+
+        raising = action.startswith("raise-")
+        label, amount = self._aggression_amount(
+            state,
+            None if action == "all-in" else int(action.rsplit("-", 1)[1]) / 100,
+            raising,
+        )
+        if label != action:
+            raise AssertionError(f"Expected {label}, received {action}.")
+        stacks = self._replace(state.stacks, actor, state.stacks[actor] - amount)
+        contributed = self._replace(
+            state.contributed,
+            actor,
+            state.contributed[actor] + amount,
+        )
+        invested = self._replace(
+            state.invested,
+            actor,
+            state.invested[actor] + amount,
+        )
+        return SolverState(
+            opponent,
+            state.pot + amount,
+            stacks,
+            contributed,
+            invested,
+            max(contributed),
+            state.raises_this_street + int(raising),
+            False,
+            state.board,
+        )
+
+    def _terminal_utility(
+        self,
+        state: SolverState,
+        hero_hand: frozenset[Card],
+        opponent_hand: frozenset[Card],
+        last_action: str | None,
+    ) -> float:
+        hero_invested = state.invested[0]
+        if last_action == "fold":
+            winner = state.actor
+            if winner == 0:
+                return float(state.pot - hero_invested)
+            return -float(hero_invested)
+
+        hero_key = f"{self._hand_key(hero_hand)}|{self._board_key(state.board)}"
+        opponent_key = f"{self._hand_key(opponent_hand)}|{self._board_key(state.board)}"
+        hero_value = self.hand_strength_cache.setdefault(
+            hero_key,
+            StandardHighHand.from_game(hero_hand, state.board),
+        )
+        opponent_value = self.hand_strength_cache.setdefault(
+            opponent_key,
+            StandardHighHand.from_game(opponent_hand, state.board),
+        )
+        if hero_value > opponent_value:
+            return float(state.pot - hero_invested)
+        if hero_value < opponent_value:
+            return -float(hero_invested)
+        return float(state.pot) / 2 - hero_invested
+
+    def _info_key(
+        self,
+        state: SolverState,
+        history: str,
+        private_hand: frozenset[Card],
+    ) -> tuple[str, str]:
+        public = f"{history}|{self._board_key(state.board)}|{state.pot}|{state.stacks}|{state.pending_bet}"
+        return public, self._hand_key(private_hand)
+
+    def _cfr(
+        self,
+        state: SolverState,
+        hero_hand: frozenset[Card],
+        scenario: SolverScenario,
+        reach: tuple[float, float],
+        history: str,
+        last_action: str | None,
+        traverser: int,
+    ) -> float:
+        if state.terminal:
+            return self._terminal_utility(
+                state,
+                hero_hand,
+                scenario.opponent_hand,
+                last_action,
+            )
+
+        actor = state.actor
+        private_hand = hero_hand if actor == 0 else scenario.opponent_hand
+        actions = self._legal_actions(state)
+        key = self._info_key(state, history, private_hand)
+        strategy = self._strategy(key, len(actions))
+        strategy_sum = self.strategy_sums.setdefault(key, [0.0] * len(actions))
+        for index, probability in enumerate(strategy):
+            strategy_sum[index] += reach[actor] * probability
+
+        if actor != traverser:
+            action_index = self.random.choices(
+                range(len(actions)),
+                weights=strategy,
+                k=1,
+            )[0]
+            action = actions[action_index]
+            next_reach = list(reach)
+            next_reach[actor] *= strategy[action_index]
+            return self._cfr(
+                self._apply_action(state, action, scenario.runout),
+                hero_hand,
+                scenario,
+                (next_reach[0], next_reach[1]),
+                f"{history}/{action}",
+                action,
+                traverser,
+            )
+
+        action_utilities: list[float] = []
+        for action, probability in zip(actions, strategy):
+            next_reach = list(reach)
+            next_reach[actor] *= probability
+            action_utilities.append(self._cfr(
+                self._apply_action(state, action, scenario.runout),
+                hero_hand,
+                scenario,
+                (next_reach[0], next_reach[1]),
+                f"{history}/{action}",
+                action,
+                traverser,
+            ))
+        node_utility = sum(
+            probability * action_utility
+            for probability, action_utility in zip(strategy, action_utilities)
+        )
+        opponent_reach = reach[1 - actor]
+        regrets = self.regrets[key]
+        for index, action_utility in enumerate(action_utilities):
+            regret = (
+                action_utility - node_utility
+                if actor == 0
+                else node_utility - action_utility
+            )
+            regrets[index] += opponent_reach * regret
+        return node_utility
+
+    def _average_strategy_for(
+        self,
+        key: tuple[str, str],
+        action_count: int,
+    ) -> list[float]:
+        sums = self.strategy_sums.get(key)
+        if not sums or len(sums) != action_count or sum(sums) == 0:
+            return [1 / action_count] * action_count
+        return [value / sum(sums) for value in sums]
+
+    def _evaluate_average_strategy(
+        self,
+        state: SolverState,
+        scenario: SolverScenario,
+        history: str,
+        last_action: str,
+    ) -> float:
+        if state.terminal:
+            return self._terminal_utility(
+                state,
+                self.hero_hand,
+                scenario.opponent_hand,
+                last_action,
+            )
+        actor = state.actor
+        private_hand = self.hero_hand if actor == 0 else scenario.opponent_hand
+        actions = self._legal_actions(state)
+        strategy = self._average_strategy_for(
+            self._info_key(state, history, private_hand),
+            len(actions),
+        )
+        action_index = self.random.choices(
+            range(len(actions)),
+            weights=strategy,
+            k=1,
+        )[0]
+        action = actions[action_index]
+        return self._evaluate_average_strategy(
+            self._apply_action(state, action, scenario.runout),
+            scenario,
+            f"{history}/{action}",
+            action,
+        )
+
+    def _root_action_evs(self, actions: list[str]) -> list[float]:
+        scenarios = self.scenarios[-min(MAX_EV_SAMPLES, len(self.scenarios)):]
+        totals = [0.0] * len(actions)
+        for scenario in scenarios:
+            for index, action in enumerate(actions):
+                totals[index] += self._evaluate_average_strategy(
+                    self._apply_action(self._root_state(), action, scenario.runout),
+                    scenario,
+                    f"root/{action}",
+                    action,
+                )
+        return [round(total / len(scenarios), 3) for total in totals]
+
+    def solve(self) -> dict[str, Any]:
+        for _ in range(self.iterations):
+            opponent_hand = self.random.choice(self.compatible_opponents)
+            scenario = SolverScenario(opponent_hand, self._sample_runout(opponent_hand))
+            self.scenarios.append(scenario)
+            for traverser in (0, 1):
+                self._cfr(
+                    self._root_state(),
+                    self.hero_hand,
+                    scenario,
+                    (1.0, 1.0),
+                    "root",
+                    None,
+                    traverser,
+                )
+
+        root_actions = self._legal_actions(self._root_state())
+        root_key = self._info_key(self._root_state(), "root", self.hero_hand)
+        sums = self.strategy_sums.get(root_key, [0.0] * len(root_actions))
+        total = sum(sums)
+        strategy = (
+            [value / total for value in sums]
+            if total > 0
+            else [1 / len(root_actions)] * len(root_actions)
+        )
+        action_evs = self._root_action_evs(root_actions)
+        recommended_index = max(range(len(root_actions)), key=action_evs.__getitem__)
+        return {
+            "solverVersion": SOLVER_VERSION,
+            "method": "external_sampling_cfr",
+            "street": self._street_name(),
+            "iterations": self.iterations,
+            "heroHand": self._hand_key(self.hero_hand),
+            "strategy": [
+                {
+                    "action": action,
+                    "frequency": probability,
+                    "ev": action_evs[index],
+                }
+                for index, (action, probability) in enumerate(zip(root_actions, strategy))
+            ],
+            "recommendedAction": root_actions[recommended_index],
+            "bestActionEv": action_evs[recommended_index],
+            "opponentCombos": len(self.compatible_opponents),
+            "abstraction": {
+                "betSizes": ["33% pot", "67% pot", "100% pot", "all-in"],
+                "raiseCap": MAX_RAISES_PER_STREET,
+                "streetSampling": "external-runout-sampling",
+                "supportedStreets": list(STREETS.values()),
+            },
+        }
+
+
+def parse_holdem_solver_payload(
+    payload: Any,
+) -> tuple[
+    frozenset[Card],
+    tuple[frozenset[Card], ...],
+    tuple[Card, ...],
+    int,
+    tuple[int, int],
+    int,
+    int,
+]:
+    if not isinstance(payload, dict):
+        raise ValueError("Request body must be a JSON object.")
+    hero = payload.get("hero")
+    opponent_range = payload.get("opponentRange")
+    board_text = payload.get("board")
+    if not isinstance(hero, str) or len(hero.replace(" ", "")) != 4:
+        raise ValueError("hero must be an exact two-card hand such as AsKh.")
+    if not isinstance(opponent_range, str) or not opponent_range.strip():
+        raise ValueError("opponentRange must be a non-empty PokerStove range string.")
+    if not isinstance(board_text, str):
+        raise ValueError("board must be a card string for preflop, flop, turn, or river.")
+    board_text = board_text.replace(" ", "")
+    if len(board_text) not in (0, 6, 8, 10):
+        raise ValueError("board must contain 0, 3, 4, or 5 cards.")
+
+    pot = payload.get("pot")
+    stacks = payload.get("stacks")
+    iterations = payload.get("iterations", DEFAULT_ITERATIONS)
+    seed = payload.get("seed", 0)
+    if not isinstance(pot, int) or isinstance(pot, bool) or pot <= 0:
+        raise ValueError("pot must be a positive integer.")
+    if not isinstance(stacks, list) or len(stacks) != 2 or not all(
+        isinstance(stack, int) and not isinstance(stack, bool) and stack > 0
+        for stack in stacks
+    ):
+        raise ValueError("stacks must contain two positive integers.")
+    if (
+        not isinstance(iterations, int)
+        or isinstance(iterations, bool)
+        or not 100 <= iterations <= MAX_ITERATIONS
+    ):
+        raise ValueError(f"iterations must be between 100 and {MAX_ITERATIONS}.")
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer.")
+
+    hero_cards = frozenset(Card.parse(hero.replace(" ", "")))
+    board_cards = tuple(Card.parse(board_text)) if board_text else ()
+    if len(hero_cards) != 2:
+        raise ValueError("hero contains invalid cards.")
+    if len(board_cards) not in STREETS or len(set(board_cards)) != len(board_cards):
+        raise ValueError("board must contain 0, 3, 4, or 5 unique cards.")
+    if hero_cards.intersection(board_cards):
+        raise ValueError("hero cards are blocked by the board.")
+    opponent_hands = tuple(parse_range(opponent_range.strip()))
+    return (
+        hero_cards,
+        opponent_hands,
+        board_cards,
+        pot,
+        (stacks[0], stacks[1]),
+        iterations,
+        seed,
+    )
+
+
+def solve_holdem(payload: Any) -> dict[str, Any]:
+    return HoldemCfrSolver(*parse_holdem_solver_payload(payload)).solve()

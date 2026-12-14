@@ -998,6 +998,44 @@ function ProgressView({ ownerId }: { ownerId?: string }) {
             </section>
 
             <section className="progress-panel progress-panel--wide">
+              <div className="panel-heading"><strong>Bot tells</strong><span>Observed tendencies · sample-aware</span></div>
+              {stats.botAnalytics.length === 0 ? (
+                <p className="progress-grade-note">Complete tournament hands with diagnostic bot actions to populate profile tendencies.</p>
+              ) : (
+                <div className="progress-bot-grid">
+                  {stats.botAnalytics.map((profile) => (
+                    <article className="progress-bot-profile" key={profile.profileId}>
+                      <div className="progress-bot-heading">
+                        <div><strong>{profile.profileId.replaceAll("-", " ")}</strong><small>{profile.hands} hands · {profile.preflopDecisions} preflop decisions</small></div>
+                        <span>{profile.vpip}% VPIP</span>
+                      </div>
+                      <div className="progress-bot-stats">
+                        <div><span>PFR</span><strong>{profile.pfr}%</strong></div>
+                        <div><span>3-bet</span><strong>{profile.threeBet}%</strong></div>
+                        <div><span>Fold to 3-bet</span><strong>{profile.foldToThreeBet}%</strong></div>
+                        <div><span>C-bet</span><strong>{profile.cBet}%</strong></div>
+                        <div><span>Flop continue</span><strong>{profile.flopContinue}%</strong></div>
+                        <div><span>Wet call</span><strong>{profile.wetBoardCall}%</strong></div>
+                      </div>
+                      <div className="progress-bot-positions">
+                        {profile.positions.slice(0, 4).map((position) => (
+                          <div key={position.position}>
+                            <strong>{position.position.replaceAll("-", " ")}</strong>
+                            <span>{position.opportunities} opp.</span>
+                            <span>{position.vpip}% VPIP</span>
+                            <span>{position.pfr}% PFR</span>
+                            <span>{position.threeBet}% 3-bet</span>
+                          </div>
+                        ))}
+                      </div>
+                      <p>Observed tournament behavior for this RiverLab profile. It is not a solver recommendation or a universal player tendency.</p>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="progress-panel progress-panel--wide">
               <div className="panel-heading"><strong>Recent hands</strong><span>Latest 12 local records</span></div>
               <div className="progress-table" role="table" aria-label="Recent tracked hands">
                 <div className="progress-table-row progress-table-head" role="row"><span>Hand</span><span>Date</span><span>Result</span><span>Net chips</span><span>Pot</span><span>Decision</span></div>

@@ -1,4 +1,5 @@
 import type { TournamentHandHistory, TournamentStreet } from "@/lib/tournament/history";
+import { tournamentBotAnalytics } from "@/lib/tournament/bot-analytics";
 
 const STORAGE_PREFIX = "riverlab:tournament-history:v1:";
 const LEGACY_STORAGE_KEY = "riverlab:tournament-history:v1";
@@ -195,6 +196,7 @@ export function tournamentProgress(history: TournamentHandHistory[]) {
       decision.gradeSource === "solver-provisional" && decision.evLoss !== undefined
         ? [decision.evLoss] : [],
     )),
+    botAnalytics: tournamentBotAnalytics(history),
     gradeByStreet: (["preflop", "flop", "turn", "river"] as TournamentStreet[]).map((street) => ({
       street,
       good: gradedDecisions.filter((decision) => decision.street === street && decision.grade === "good").length,

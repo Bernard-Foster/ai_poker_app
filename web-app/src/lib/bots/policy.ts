@@ -1,4 +1,6 @@
 import type { BotTemplate } from "@/lib/bots/templates";
+import type { BotRangeDiagnostics } from "@/lib/bots/preflop-ranges";
+import { choosePreflopRangeDecision } from "@/lib/bots/preflop-ranges";
 
 export type BotCard = {
   rank: string;
@@ -15,6 +17,9 @@ export type BotDecisionContext = {
   seat: number;
   buttonSeat: number;
   activePlayers: number;
+  activeSeats: number[];
+  numSeats: number;
+  preflopRaises: number;
   stack: number;
   potBeforeAction: number;
   amountToCall: number;
@@ -26,6 +31,7 @@ export type BotDecisionContext = {
 export type BotDecision = {
   action: BotLegalAction;
   amount?: number;
+  range?: BotRangeDiagnostics;
 };
 
 const rankValues: Record<string, number> = {
@@ -92,12 +98,6 @@ function postflopStrength(holeCards: BotCard[], board: BotCard[]) {
   return clamp(score, 0, 100);
 }
 
-function relativePosition(context: BotDecisionContext) {
-  if (context.activePlayers <= 2) return 50;
-  const distance = (context.seat - context.buttonSeat + 12) % 12;
-  return (distance / Math.max(1, 11)) * 100;
-}
-
 export function chooseBotDecision(
   context: BotDecisionContext,
   random: () => number = Math.random,
@@ -106,7 +106,6 @@ export function chooseBotDecision(
   const strength = context.street === "preflop"
     ? preflopStrength(context.holeCards)
     : postflopStrength(context.holeCards, context.board);
-  const position = relativePosition(context);
   const facingBet = context.amountToCall > 0;
   const potOdds = facingBet
     ? (context.amountToCall / Math.max(1, context.potBeforeAction + context.amountToCall)) * 100
@@ -120,21 +119,13 @@ export function chooseBotDecision(
     if (canCall) return { action: "call" };
     if (canCheck) return { action: "check" };
   }
-  const openingThreshold = clamp(
-    78 - variables.openFrequency * 0.48 + (position - 50) * -0.13,
-    25,
-    82,
-  );
+  if (context.street === "preflop") {
+    return choosePreflopRangeDecision(context, random);
+  }
+
   const aggressionBoost = variables.aggression / 8 - 6;
   const varianceJitter = (random() - 0.5) * variables.variance * 0.16;
   const strengthScore = clamp(strength + aggressionBoost + varianceJitter);
-
-  if (context.street === "preflop" && !facingBet && canRaise) {
-    if (strengthScore >= openingThreshold) {
-      return { action: "raise", amount: context.minimumBet };
-    }
-    return { action: canCheck ? "check" : "fold" };
-  }
 
   if (facingBet && canCall) {
     const requiredStrength = clamp(

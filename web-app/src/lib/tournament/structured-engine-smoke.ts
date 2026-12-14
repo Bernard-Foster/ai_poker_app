@@ -45,31 +45,40 @@ const headsUpPreset = findTournamentPreset("heads-up-drill");
 assert(headsUpPreset);
 const historyEngine = new StructuredTournamentEngine({
   id: "history-smoke",
-  seed: 7,
+  seed: 1,
   templateId: "calling-station",
   preset: headsUpPreset,
 }, 1_700_000_000_000);
 const now = 1_700_000_000_000;
 let decisionNow = now;
 historyEngine.start(now);
-let moves = 0;
-while (moves < 100) {
-  const snapshot = historyEngine.snapshot(decisionNow);
-  if (snapshot.handComplete) break;
-  if (!snapshot.awaitingHero) throw new Error("History smoke stalled.");
-  const action = snapshot.legalActions.find(
-    (candidate) => candidate.type === "check",
-  ) ?? snapshot.legalActions.find(
-    (candidate) => candidate.type === "call",
-  ) ?? snapshot.legalActions[0];
-  assert(action);
+for (let handIndex = 0; handIndex < 5; handIndex += 1) {
+  let moves = 0;
+  while (moves < 100) {
+    const snapshot = historyEngine.snapshot(decisionNow);
+    if (snapshot.handComplete) break;
+    if (!snapshot.awaitingHero) throw new Error("History smoke stalled.");
+    const action = snapshot.legalActions.find(
+      (candidate) => candidate.type === "check",
+    ) ?? snapshot.legalActions.find(
+      (candidate) => candidate.type === "call",
+    ) ?? snapshot.legalActions[0];
+    assert(action);
+    decisionNow += 5_000;
+    historyEngine.act(action.type, action.minAmount, decisionNow);
+    moves += 1;
+  }
+  if (historyEngine.history().some((hand) =>
+    hand.actions.some((action) => action.type === "showdown"),
+  )) break;
   decisionNow += 5_000;
-  historyEngine.act(action.type, action.minAmount, decisionNow);
-  moves += 1;
+  historyEngine.nextHand(decisionNow);
 }
-const hands = historyEngine.history();
-assert.equal(hands.length, 1);
-assert(hands[0].actions.some((action) => action.type === "showdown"));
+const showdownHand = historyEngine.history().find((hand) =>
+  hand.actions.some((action) => action.type === "showdown"),
+);
+assert(showdownHand);
+const hands = [showdownHand];
 const latestDecision = historyEngine.latestHeroDecision();
 assert(latestDecision);
 const solverUpgrade = {
@@ -91,7 +100,7 @@ assert(!historyEngine.updateHeroDecisionAssessment(
 ));
 const upgradedHands = historyEngine.history();
 assert.equal(
-  upgradedHands[0].actions.find((action) =>
+  upgradedHands.find((hand) => hand.id === latestDecision.historyId)?.actions.find((action) =>
     action.sequence === latestDecision.sequence,
   )?.assessment?.gradeSource,
   "solver",
@@ -102,6 +111,12 @@ assert(hands[0].actions.every((action) => action.sequence > 0));
 assert(hands[0].winners.length > 0);
 assert(hands[0].actions.some((action) => action.player === "You" && action.decisionMs === 5_000));
 assert(hands[0].actions.some((action) => action.player === "You" && !!action.actedAt));
+const rangedBotAction = hands[0].actions.find((action) => action.botRange);
+assert(rangedBotAction?.botRange);
+assert.equal(rangedBotAction.botRange.rangeVersion, 1);
+assert(rangedBotAction.botRange.handClass.length >= 2);
+assert(rangedBotAction.botRange.position);
+assert(rangedBotAction.botRange.situation);
 const firstGradedAction = hands[0].actions.find((action) => action.player === "You" && action.snapshot);
 assert(firstGradedAction?.snapshot?.legalActions.length);
 assert(firstGradedAction?.snapshot?.players.some((player) => player.templateId));
@@ -131,6 +146,10 @@ assert(exported.includes("*** RIVER"));
 const imported = parseRiverLabHistory(exported);
 assert.equal(imported.errors.length, 0);
 assert.equal(imported.hands.length, 1);
+assert.deepEqual(
+  imported.hands[0].actions.find((action) => action.botRange)?.botRange,
+  rangedBotAction?.botRange,
+);
 assert.equal(imported.hands[0].totalPot, hands[0].totalPot);
 assert.deepEqual(imported.hands[0].finalBoard, hands[0].finalBoard);
 assert.deepEqual(imported.hands[0].winners, hands[0].winners);
@@ -166,7 +185,7 @@ const gradedHeroActions = hands[0].actions.filter((action) =>
 assert.equal(progress.gradedDecisions, gradedHeroActions.length);
 const upgradedProgress = tournamentProgress(upgradedHands);
 assert.equal(upgradedProgress.gradeSources.solver, 1);
-assert.equal(upgradedProgress.averageSolverEvLoss, 1);
+assert.equal(upgradedProgress.averageSolverEvLoss, 1.25);
 assert.equal(
   progress.gradeRates.good + progress.gradeRates.acceptable +
     progress.gradeRates.poor + progress.gradeRates.ungraded,

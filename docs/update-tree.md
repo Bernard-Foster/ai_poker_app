@@ -36,12 +36,18 @@ Example: `RL-2.0.1-005`
 | RL-2.1.0-004 | Add solver EV-loss grading with verified/provisional quality tiers and heuristic fallback. | Complete for feature validation | Tournament route, grading engine, history, Progress | Solver grading tests, bounded live requests, production action probe |
 | RL-2.1.0-005 | Add the global legal/version footer and reproducible Firebase Hosting deployment target. | Complete for deployment | `layout.tsx`, `globals.css`, `firebase.json`, API proxies | Responsive preview, production builds, Firebase dry run |
 
+## 2.2.0 Bot Intelligence
+
+| ID | Update | Status | Primary Surfaces | Validation |
+| --- | --- | --- | --- | --- |
+| RL-2.2.0-001 | Add versioned preflop ranges with normalized active-seat position, profile-weighted legal actions, and explainable history diagnostics. | Complete for deployment | Bot policy, tournament engines, history parser | Policy smoke, tournament smoke/stress, production build, live SSR revision |
+
 ## Planned
 
 | Target | Update | Status | Entry Criterion |
 | --- | --- | --- | --- |
-| 2.2.0 | Add multiway ranges and side-pot/ICM abstractions. | Planned | Tournament contract and range compatibility tests |
-| 2.3.0 | Expand betting and raise abstractions with larger convergence benchmarks. | Planned | Bounded runtime and exploitability evidence |
+| 2.3.0 | Add multiway ranges and side-pot/ICM abstractions. | Planned | Tournament contract and range compatibility tests |
+| 2.4.0 | Expand betting and raise abstractions with larger convergence benchmarks. | Planned | Bounded runtime and exploitability evidence |
 
 ## Update Workflow
 

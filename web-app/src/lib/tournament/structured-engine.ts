@@ -530,14 +530,22 @@ export class StructuredTournamentEngine {
       (total, player) => total + (player?.betSize ?? 0),
       0,
     );
+    const street = table.roundOfBetting();
+    const preflopRaises = (this.activeHistories.get(state.id)?.actions ?? []).filter(
+      (action) => action.street === "preflop" &&
+        (action.type === "bet" || action.type === "raise"),
+    ).length;
     const decision = chooseBotDecision({
       template,
       holeCards: holeCards.map(cardToPublic),
       board: board.map(cardToPublic),
-      street: table.roundOfBetting(),
+      street,
       seat,
       buttonSeat: table.button(),
       activePlayers: table.numActivePlayers(),
+      activeSeats: this.activeSeats(state),
+      numSeats: table.numSeats(),
+      preflopRaises,
       stack: seatState?.stack ?? 0,
       potBeforeAction: table.pots().reduce(
         (total, pot) => total + pot.size,
@@ -548,7 +556,6 @@ export class StructuredTournamentEngine {
       minimumBet: legal.chipRange?.min ?? table.forcedBets().bigBlind,
       maximumBet: legal.chipRange?.max ?? seatState?.stack ?? 0,
     }, this.random);
-    const street = table.roundOfBetting();
     const potBefore = this.livePot(state);
     const stackBefore = seatState?.stack ?? 0;
     table.actionTaken(decision.action, decision.amount);
@@ -565,6 +572,7 @@ export class StructuredTournamentEngine {
       potBefore,
       stackBefore,
       stackAfter: table.seats()[seat]?.stack,
+      botRange: decision.range,
     });
     if (announce) {
       this.lastAction = `${state.names[seat]} ${decision.action}${

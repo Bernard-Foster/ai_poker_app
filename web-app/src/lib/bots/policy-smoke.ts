@@ -31,14 +31,17 @@ function decisionRate(
 
 const weakPreflop: Omit<BotDecisionContext, "template"> = {
   holeCards: [
-    { rank: "7", suit: "c" },
-    { rank: "2", suit: "d" },
+    { rank: "6", suit: "h" },
+    { rank: "5", suit: "h" },
   ],
   board: [],
   street: "preflop",
   seat: 3,
-  buttonSeat: 8,
+  buttonSeat: 3,
   activePlayers: 8,
+  activeSeats: [0, 1, 2, 3, 4, 5, 6, 7],
+  numSeats: 8,
+  preflopRaises: 0,
   stack: 1_250,
   potBeforeAction: 75,
   amountToCall: 0,
@@ -87,6 +90,52 @@ if ((nitCall.fold ?? 0) < 0.7) {
 }
 if ((duncePreflop.raise ?? 0) < 0.2) {
   throw new Error("Loose Dunce did not demonstrate wide, aggressive entry behavior.");
+}
+
+const rangeDecision = chooseBotDecision({
+  ...weakPreflop,
+  holeCards: [{ rank: "A", suit: "s" }, { rank: "K", suit: "s" }],
+  template: botTemplates[4],
+}, () => 0.1);
+if (!rangeDecision.range || rangeDecision.range.rangeVersion !== 1) {
+  throw new Error("Preflop decisions did not include versioned range diagnostics.");
+}
+if (rangeDecision.range.position !== "button" || rangeDecision.range.situation !== "unopened") {
+  throw new Error("Preflop range position or situation was classified incorrectly.");
+}
+const diagnosticWeight = Object.values(rangeDecision.range.actionWeights)
+  .reduce((total, weight) => total + (weight ?? 0), 0);
+if (Math.abs(diagnosticWeight - 1) > 1e-9) {
+  throw new Error("Range diagnostics did not normalize legal action frequencies.");
+}
+const stationDefense = chooseBotDecision({
+  ...weakPreflop,
+  holeCards: [{ rank: "A", suit: "s" }, { rank: "J", suit: "s" }],
+  template: botTemplates.find((template) => template.id === "calling-station")!,
+  amountToCall: 150,
+  preflopRaises: 1,
+  legalActions: ["fold", "call", "raise"],
+}, () => 0.35);
+if (stationDefense.action !== "call" || stationDefense.range?.situation !== "facing-open") {
+  throw new Error("Calling Station did not use its broad legal call bucket versus an open.");
+}
+const earlyPosition = chooseBotDecision({
+  ...weakPreflop,
+  seat: 6,
+  holeCards: [{ rank: "K", suit: "s" }, { rank: "J", suit: "d" }],
+  template: botTemplates.find((template) => template.id === "nit")!,
+}, () => 0.25);
+if (earlyPosition.range?.position !== "early") {
+  throw new Error("Active seat normalization did not identify early position.");
+}
+const legalOnly = chooseBotDecision({
+  ...weakPreflop,
+  holeCards: [{ rank: "A", suit: "s" }, { rank: "A", suit: "d" }],
+  template: botTemplates[0],
+  legalActions: ["check"],
+}, () => 0);
+if (legalOnly.action !== "check") {
+  throw new Error("Range policy selected an illegal action.");
 }
 
 const allInBlindDecision = chooseBotDecision({

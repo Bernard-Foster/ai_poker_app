@@ -454,6 +454,11 @@ export class TournamentEngine {
         seat,
         buttonSeat: table.button(),
         activePlayers: table.numActivePlayers(),
+        activeSeats: (table.seats() as Array<{ totalChips: number } | null>)
+          .map((player, index) => player && player.totalChips > 0 ? index : -1)
+          .filter((activeSeat) => activeSeat >= 0),
+        numSeats: table.numSeats(),
+        preflopRaises: 0,
         stack: seatState?.stack ?? 0,
         potBeforeAction: collectedPot + currentBets,
         amountToCall,

@@ -58,6 +58,7 @@ import {
 } from "@/lib/tournament/history";
 import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
 import { historyToReviewTemplates } from "@/lib/tournament/history-review";
+import { recommendBotDrill } from "@/lib/tournament/bot-drills";
 import {
   loadTournamentHistory,
   saveTournamentHistory,
@@ -858,6 +859,7 @@ function ProgressView({ ownerId }: { ownerId?: string }) {
     setHistory(loadTournamentHistory(ownerId));
   }, ownerId), [ownerId]);
   const stats = tournamentProgress(history);
+  const botDrill = recommendBotDrill(stats.botAnalytics);
   const maxDayHands = Math.max(1, ...stats.days.map((day) => day.hands));
   const maxNetChips = Math.max(1, ...stats.days.map((day) => Math.abs(day.netChips ?? 0)));
   const formatNetChips = (chips: number | null) => chips === null
@@ -997,6 +999,19 @@ function ProgressView({ ownerId }: { ownerId?: string }) {
               </div>
             </section>
 
+            {botDrill && (
+              <section className="progress-panel progress-panel--wide progress-drill-callout">
+                <div className="progress-drill-icon"><Play size={18} /></div>
+                <div>
+                  <span className="eyebrow">Next opponent drill</span>
+                  <h3>{botDrill.title}</h3>
+                  <p>{botDrill.reason}</p>
+                  <small>{botDrill.focus} · {botDrill.samples} observations · RiverLab profiles only</small>
+                </div>
+                <a className="primary-button" href="/?view=dojo">Open Dojo <ChevronRight size={16} /></a>
+              </section>
+            )}
+
             <section className="progress-panel progress-panel--wide">
               <div className="panel-heading"><strong>Bot tells</strong><span>Observed tendencies · sample-aware</span></div>
               {stats.botAnalytics.length === 0 ? (
@@ -1012,8 +1027,8 @@ function ProgressView({ ownerId }: { ownerId?: string }) {
                       <div className="progress-bot-stats">
                         <div><span>PFR</span><strong>{profile.pfr}%</strong></div>
                         <div><span>3-bet</span><strong>{profile.threeBet}%</strong></div>
-                        <div><span>Fold to 3-bet</span><strong>{profile.foldToThreeBet}%</strong></div>
-                        <div><span>C-bet</span><strong>{profile.cBet}%</strong></div>
+                        <div><span>Fold to 3-bet <small>{profile.foldToThreeBetOpportunities} opp.</small></span><strong>{profile.foldToThreeBet}%</strong></div>
+                        <div><span>C-bet <small>{profile.cBetOpportunities} opp.</small></span><strong>{profile.cBet}%</strong></div>
                         <div><span>Flop continue</span><strong>{profile.flopContinue}%</strong></div>
                         <div><span>Wet call</span><strong>{profile.wetBoardCall}%</strong></div>
                       </div>

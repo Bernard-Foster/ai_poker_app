@@ -9,7 +9,9 @@ export type BotProfileStats = {
   pfr: number;
   threeBet: number;
   foldToThreeBet: number;
+  foldToThreeBetOpportunities: number;
   cBet: number;
+  cBetOpportunities: number;
   flopContinue: number;
   wetBoardCall: number;
   positions: Array<{
@@ -149,7 +151,9 @@ export function tournamentBotAnalytics(history: TournamentHandHistory[]): BotPro
         [...data.positions.values()].reduce((total, position) => total + position.threeBetOpportunities, 0),
       ),
       foldToThreeBet: percent(data.foldToThreeBet, data.facingThreeBet),
+      foldToThreeBetOpportunities: data.facingThreeBet,
       cBet: percent(data.flopCBets, data.flopCBetOpportunities),
+      cBetOpportunities: data.flopCBetOpportunities,
       flopContinue: percent(data.flopContinues, data.flopDecisions),
       wetBoardCall: percent(data.wetBoardCalls, data.wetBoardDecisions),
       positions: [...data.positions.entries()].map(([position, values]) => ({

@@ -144,6 +144,18 @@ function parseHand(lines: string[], importIndex: number) {
       }
       continue;
     }
+    const botPostflop = line.match(/^BotPostflop: (.+)$/);
+    if (botPostflop) {
+      const previous = actions.at(-1);
+      if (previous) {
+        try {
+          previous.botPostflop = JSON.parse(decodeURIComponent(botPostflop[1]));
+        } catch {
+          // Backward-compatible replay ignores malformed optional bot metadata.
+        }
+      }
+      continue;
+    }
     const decision = line.match(/^Decision: (.+)$/);
     if (decision) {
       const previous = actions.at(-1);

@@ -45,7 +45,22 @@ const hand: TournamentHandHistory = {
     { sequence: 3, street: "preflop", type: "call", seat: 0, player: "You", amount: 1_000 },
     { sequence: 4, street: "flop", type: "deal", board: [{ rank: "A", suit: "c" }, { rank: "7", suit: "h" }, { rank: "2", suit: "d" }] },
     { sequence: 5, street: "flop", type: "check", seat: 0, player: "You", potBefore: 2_000, actedAt: "2026-12-11T10:00:30.000Z", decisionMs: 5_000 },
-    { sequence: 6, street: "flop", type: "bet", seat: 1, player: "Bot 1", amount: 800 },
+    { sequence: 6, street: "flop", type: "bet", seat: 1, player: "Bot 1", amount: 800, botPostflop: {
+      policyVersion: 1,
+      policyId: "loose-aggressive:flop:dry:none",
+      street: "flop",
+      boardTexture: "dry",
+      paired: false,
+      monotone: false,
+      straightPressure: false,
+      draw: "none",
+      madeClass: "weak-pair",
+      selectedBucket: "bet",
+      selectedFrequency: 0.42,
+      actionWeights: { check: 0.58, bet: 0.42 },
+      handStrength: 38.5,
+      profileId: "loose-aggressive",
+    } },
     { sequence: 7, street: "flop", type: "call", seat: 0, player: "You", amount: 800 },
     { sequence: 8, street: "turn", type: "deal", board: [{ rank: "A", suit: "c" }, { rank: "7", suit: "h" }, { rank: "2", suit: "d" }, { rank: "5", suit: "s" }] },
     { sequence: 9, street: "turn", type: "check", seat: 0, player: "You" },
@@ -84,6 +99,9 @@ assert.equal(parsed.hands[0].handNumber, 17);
 assert.equal(parsed.hands[0].players.length, 2);
 assert.equal(parsed.hands[0].players[0].holeCards?.length, 2);
 assert.equal(parsed.hands[0].finalBoard.length, 5);
+const parsedPostflop = parsed.hands[0].actions.find((action) => action.botPostflop);
+assert.equal(parsedPostflop?.botPostflop?.policyVersion, 1);
+assert.equal(parsedPostflop?.botPostflop?.selectedBucket, "bet");
 assert(parsed.hands[0].actions.some((action) => action.type === "raise"));
 assert.equal(parsed.hands[0].totalPot, 3_200);
 assert.equal(parsed.hands[0].startedAt, hand.startedAt);

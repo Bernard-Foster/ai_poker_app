@@ -1,6 +1,7 @@
 import type { PublicCard } from "@/lib/tournament/engine";
 import type { DecisionAssessment, DecisionSnapshot } from "@/lib/tournament/grader";
 import type { BotRangeDiagnostics } from "@/lib/bots/preflop-ranges";
+import type { BotPostflopDiagnostics } from "@/lib/bots/postflop-texture";
 
 export type TournamentStreet = "preflop" | "flop" | "turn" | "river";
 
@@ -32,6 +33,7 @@ export type TournamentHistoryAction = {
   snapshot?: DecisionSnapshot;
   assessment?: DecisionAssessment;
   botRange?: BotRangeDiagnostics;
+  botPostflop?: BotPostflopDiagnostics;
   board?: PublicCard[];
 };
 
@@ -120,6 +122,9 @@ export function tournamentHistoryToText(hand: TournamentHandHistory) {
     lines.push(`${action.player}: ${action.type}${action.amount ? ` ${action.amount}` : ""}${pot}${decision}${timestamp}`);
     if (action.botRange) {
       lines.push(`BotRange: ${encodeURIComponent(JSON.stringify(action.botRange))}`);
+    }
+    if (action.botPostflop) {
+      lines.push(`BotPostflop: ${encodeURIComponent(JSON.stringify(action.botPostflop))}`);
     }
     if (action.snapshot && action.assessment) {
       lines.push(`Decision: ${encodeURIComponent(JSON.stringify({

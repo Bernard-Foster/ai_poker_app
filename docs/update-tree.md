@@ -41,6 +41,7 @@ Example: `RL-2.0.1-005`
 | ID | Update | Status | Primary Surfaces | Validation |
 | --- | --- | --- | --- | --- |
 | RL-2.2.0-001 | Add versioned preflop ranges with normalized active-seat position, profile-weighted legal actions, and explainable history diagnostics. | Complete for deployment | Bot policy, tournament engines, history parser | Policy smoke, tournament smoke/stress, production build, live SSR revision |
+| RL-2.2.0-002 | Add board-texture, draw, and made-hand postflop policy with normalized action weights and persisted diagnostics. | Complete for feature validation | Postflop policy, tournament engines, history parser | Texture smoke, history round-trip, stress suite, production build |
 
 ## Planned
 

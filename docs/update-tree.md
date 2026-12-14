@@ -42,8 +42,11 @@ Example: `RL-2.0.1-005`
 | --- | --- | --- | --- | --- |
 | RL-2.2.0-001 | Add versioned preflop ranges with normalized active-seat position, profile-weighted legal actions, and explainable history diagnostics. | Complete for deployment | Bot policy, tournament engines, history parser | Policy smoke, tournament smoke/stress, production build, live SSR revision |
 | RL-2.2.0-002 | Add board-texture, draw, and made-hand postflop policy with normalized action weights and persisted diagnostics. | Complete for feature validation | Postflop policy, tournament engines, history parser | Texture smoke, history round-trip, stress suite, production build |
-| RL-2.2.0-003 | Add history-derived Bot Tells analytics with profile and position grouping, sample counts, and exact opportunity denominators. | Complete for feature validation | Progress analytics, dashboard, tournament smoke | VPIP/PFR/3-bet/fold-to-3-bet/c-bet fixture, tournament suite, production build |
-| RL-2.2.0-004 | Recommend Dojo drills from observed RiverLab bot tendencies with metric-specific sample gates and profile-only evidence. | Complete for feature validation | Bot drill selector, Progress dashboard, tournament smoke | Recommendation/undersampling smoke, tournament suite, production build |
+| RL-2.2.0-003 | Add history-derived Bot Tells analytics with profile/position grouping, exact opportunity denominators, and sample-gated Dojo drill recommendations. | Complete for feature validation | Progress analytics, bot drill selector, dashboard | Analytics and recommendation smoke, tournament suite, production build |
+| RL-2.2.0-004 | Add sizing intelligence from pot, stack-to-pot ratio, value/bluff intent, profile, street, and short-stack constraints. | Planned | Bot sizing policy, tournament engines, history diagnostics | Legal-size bounds, profile sizing, all-in, SPR, tournament regression |
+| RL-2.2.0-005 | Add bounded exploit tendencies from accumulated Hero actions without changing neutral grading. | Planned | Bot adaptation policy, tournament session state, diagnostics | Hero tendency thresholds, reset boundaries, policy invariants, tournament suite |
+| RL-2.2.0-006 | Add ICM-aware personality for pay jumps, short-stack risk, tightening near jumps, and tournament survival pressure. | Planned | Tournament context, bot policy, payout model | Pay-jump fixtures, short-stack behavior, non-ICM compatibility, no-GTO boundary |
+
 ## Planned
 
 | Target | Update | Status | Entry Criterion |

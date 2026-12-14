@@ -8,8 +8,7 @@ RiverLab follows [Semantic Versioning](https://semver.org/) and [Keep a Changelo
 
 - `RL-2.2.0-001`: Versioned, position-aware preflop bot ranges with personality-weighted legal decisions and persisted range diagnostics.
 - `RL-2.2.0-002`: Board-texture, draw-aware, and made-hand postflop bot policy with explainable action diagnostics.
-- `RL-2.2.0-003`: Bot Tells Progress analytics for observed VPIP, PFR, 3-bet, fold-to-3-bet, c-bet, continuation, and wet-board calling by profile and position.
-- `RL-2.2.0-004`: Sample-aware Dojo drill recommendations derived from observed RiverLab bot tendencies.
+- `RL-2.2.0-003`: Bot Tells Progress analytics for observed VPIP, PFR, 3-bet, fold-to-3-bet, c-bet, continuation, and wet-board calling by profile and position, with sample-aware Dojo drill recommendations.
 - `RL-2.1.0-001`: Street-agnostic Hold'em solver roots for preflop, flop, turn, and river using blocker-safe external runout sampling and street transitions.
 - `RL-2.1.0-002`: Convergence checkpoints, policy drift, EV drift, sampled best-response gap, and explicit preliminary/converged quality status.
 - `RL-2.1.0-003`: DecisionSnapshot schema v2 with exact action history, blinds, antes, Hero position, remaining stacks, total investment, current-street contributions, and captured legal state.

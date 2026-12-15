@@ -1,4 +1,5 @@
 import type { BotCard, BotDecision, BotDecisionContext } from "@/lib/bots/policy";
+import { applyHeroExploit } from "@/lib/bots/exploits";
 
 export const POSTFLOP_POLICY_VERSION = 1;
 
@@ -173,6 +174,7 @@ export function choosePostflopDecision(
       : 0;
   const strengthScore = clamp(texture.strength + drawStrength + variables.aggression / 12 - texturePenalty);
   const weights: Partial<Record<PostflopBucket, number>> = {};
+  let exploitStrong = false;
 
   if (facingBet) {
     const required = clamp(
@@ -194,6 +196,7 @@ export function choosePostflopDecision(
     weights.raise = strengthScore >= raiseThreshold
       ? Math.min(42, variables.aggression * 0.42 + variables.thinValue * 0.25 + drawStrength * 0.15)
       : texture.draw === "combo-draw" ? variables.bluffFrequency * 0.08 : 0;
+    exploitStrong = strengthScore >= raiseThreshold;
   } else {
     const betThreshold = clamp(
       58 - variables.aggression * 0.14 - variables.cBetFrequency * 0.08 + texturePenalty,
@@ -206,9 +209,11 @@ export function choosePostflopDecision(
     weights.bet = strengthScore >= betThreshold
       ? Math.min(82, variables.aggression * 0.62 + variables.thinValue * 0.3)
       : Math.min(62, variables.bluffFrequency * (texture.boardTexture === "dry" ? 0.55 : 0.32));
+    exploitStrong = strengthScore >= betThreshold;
   }
 
-  const selected = weightedChoice(weights, context.legalActions, random);
+  const exploit = applyHeroExploit(weights, context, exploitStrong);
+  const selected = weightedChoice(exploit.weights, context.legalActions, random);
   const normalizedWeights: Partial<Record<PostflopBucket, number>> = {};
   selected.weights.forEach(([action, weight]) => {
     normalizedWeights[action] = selected.total > 0 ? weight / selected.total : 0;
@@ -238,5 +243,5 @@ export function choosePostflopDecision(
         ),
       ))
     : undefined;
-  return { action: selected.action, amount, postflop: diagnostics };
+  return { action: selected.action, amount, postflop: diagnostics, exploit: exploit.diagnostics };
 }

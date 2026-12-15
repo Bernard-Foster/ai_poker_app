@@ -1,4 +1,5 @@
 import type { BotCard, BotDecision, BotDecisionContext } from "@/lib/bots/policy";
+import { applyHeroExploit } from "@/lib/bots/exploits";
 
 export const PREFLOP_RANGE_VERSION = 1;
 
@@ -183,6 +184,8 @@ export function choosePreflopRangeDecision(
       : { fold: Math.max(35, 74 + profile.foldToThreeBet * 0.24), call: Math.max(2, profile.callingStation * 0.24) };
   }
 
+  const exploit = applyHeroExploit(weights, context, currentSituation === "unopened" && strength >= openThreshold);
+  weights = exploit.weights;
   const selected = weightedChoice(weights, context.legalActions, random);
   const normalizedWeights: Partial<Record<RangeBucket, number>> = {};
   selected.weights.forEach(([action, weight]) => {
@@ -203,9 +206,9 @@ export function choosePreflopRangeDecision(
   };
 
   if (selected.action === "raise") {
-    return { action: "raise", amount: context.minimumBet, range: diagnostics };
+    return { action: "raise", amount: context.minimumBet, range: diagnostics, exploit: exploit.diagnostics };
   }
-  if (selected.action === "call") return { action: "call", range: diagnostics };
-  if (selected.action === "check") return { action: "check", range: diagnostics };
-  return { action: "fold", range: diagnostics };
+  if (selected.action === "call") return { action: "call", range: diagnostics, exploit: exploit.diagnostics };
+  if (selected.action === "check") return { action: "check", range: diagnostics, exploit: exploit.diagnostics };
+  return { action: "fold", range: diagnostics, exploit: exploit.diagnostics };
 }

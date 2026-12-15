@@ -4,6 +4,7 @@ import { choosePreflopRangeDecision } from "@/lib/bots/preflop-ranges";
 import type { BotPostflopDiagnostics } from "@/lib/bots/postflop-texture";
 import { choosePostflopDecision } from "@/lib/bots/postflop-texture";
 import { chooseBotSizing, type BotSizingDiagnostics } from "@/lib/bots/sizing";
+import type { BotExploitDiagnostics, HeroTendencyState } from "@/lib/bots/exploits";
 
 export type BotCard = {
   rank: string;
@@ -29,6 +30,7 @@ export type BotDecisionContext = {
   legalActions: BotLegalAction[];
   minimumBet: number;
   maximumBet: number;
+  heroTendencies?: HeroTendencyState;
 };
 
 export type BotDecision = {
@@ -37,6 +39,7 @@ export type BotDecision = {
   range?: BotRangeDiagnostics;
   postflop?: BotPostflopDiagnostics;
   sizing?: BotSizingDiagnostics;
+  exploit?: BotExploitDiagnostics;
 };
 
 export function chooseBotDecision(

@@ -9,6 +9,11 @@ import {
   type BotLegalAction,
 } from "@/lib/bots/policy";
 import {
+  emptyHeroTendencies,
+  observeHeroAction,
+  type HeroActionObservation,
+} from "@/lib/bots/exploits";
+import {
   evaluateMadeHand,
   handRankingName,
 } from "@/lib/tournament/hand-results";
@@ -167,6 +172,9 @@ export class TournamentEngine {
   private mergedIntoFinalTable = false;
   private foldedSeats = new Set<number>();
   private lastHandResult: TournamentHandResult | null = null;
+  private readonly heroTendencies = emptyHeroTendencies();
+  private heroPreflopAggressor = false;
+  private heroActedOnFlop = false;
   private readonly startingStack: number;
   private readonly levelMilliseconds: number;
   private status: "lobby" | "running" | "complete" = "lobby";
@@ -284,6 +292,24 @@ export class TournamentEngine {
             Math.max(requested.minAmount, amount ?? requested.minAmount),
           );
 
+    const street = this.table.roundOfBetting();
+    const heroHistory: HeroActionObservation["actionHistory"] = [];
+    if (this.heroPreflopAggressor) {
+      heroHistory.push({ street: "preflop", actor: 0, action: "raise", amount: 0 });
+    }
+    if (street === "flop" && this.heroActedOnFlop) {
+      heroHistory.push({ street: "flop", actor: 0, action: "check", amount: 0 });
+    }
+    observeHeroAction(this.heroTendencies, {
+      street,
+      amountToCall: requested.minAmount ?? 0,
+      heroPosition: this.heroSeat === this.table.button() ? "button" : "non-button",
+      actionHistory: heroHistory,
+    }, action);
+    if (street === "preflop" && (action === "bet" || action === "raise")) {
+      this.heroPreflopAggressor = true;
+    }
+    if (street === "flop") this.heroActedOnFlop = true;
     this.table.actionTaken(action, actionAmount);
     if (action === "fold") this.foldedSeats.add(this.heroSeat);
     this.lastAction = `You ${action}${actionAmount === undefined ? "" : ` ${actionAmount}`}`;
@@ -465,6 +491,7 @@ export class TournamentEngine {
         legalActions: legal.actions as BotLegalAction[],
         minimumBet: legal.chipRange?.min ?? table.forcedBets().bigBlind,
         maximumBet: legal.chipRange?.max ?? seatState?.stack ?? 0,
+        heroTendencies: this.heroTendencies,
       },
       this.random,
     );
@@ -615,6 +642,8 @@ export class TournamentEngine {
     const activeSeats = this.activeSeats();
     this.handNumber += 1;
     this.handComplete = false;
+    this.heroPreflopAggressor = false;
+    this.heroActedOnFlop = false;
     this.foldedSeats.clear();
     this.lastHandResult = null;
 

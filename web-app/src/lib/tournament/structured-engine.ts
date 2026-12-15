@@ -9,6 +9,10 @@ import {
   type BotLegalAction,
 } from "@/lib/bots/policy";
 import {
+  emptyHeroTendencies,
+  observeHeroAction,
+} from "@/lib/bots/exploits";
+import {
   allocateBotMix,
   type TournamentPreset,
 } from "@/lib/tournament/structures";
@@ -118,6 +122,7 @@ export class StructuredTournamentEngine {
   private handComplete = false;
   private activeHistories = new Map<string, TournamentHandHistory>();
   private completedHistories: TournamentHandHistory[] = [];
+  private readonly heroTendencies = emptyHeroTendencies();
   private lastHandResult: TournamentHandResult | null = null;
   private status: "lobby" | "running" | "complete" = "lobby";
 
@@ -163,6 +168,7 @@ export class StructuredTournamentEngine {
       Math.max(0, now - state.heroDecisionStartedAt);
     const snapshot = this.captureDecisionSnapshot(state, street, potBefore, now);
     const assessment = assessDecision(snapshot, action, actionAmount);
+    observeHeroAction(this.heroTendencies, snapshot, action);
     state.table.actionTaken(action, actionAmount);
     if (action === "fold") state.foldedSeats.add(this.heroSeat);
     this.recordAction(state, {
@@ -555,6 +561,7 @@ export class StructuredTournamentEngine {
       legalActions: legal.actions as BotLegalAction[],
       minimumBet: legal.chipRange?.min ?? table.forcedBets().bigBlind,
       maximumBet: legal.chipRange?.max ?? seatState?.stack ?? 0,
+      heroTendencies: this.heroTendencies,
     }, this.random);
     const potBefore = this.livePot(state);
     const stackBefore = seatState?.stack ?? 0;
@@ -575,6 +582,7 @@ export class StructuredTournamentEngine {
       botRange: decision.range,
       botPostflop: decision.postflop,
       botSizing: decision.sizing,
+      botExploit: decision.exploit,
     });
     if (announce) {
       this.lastAction = `${state.names[seat]} ${decision.action}${

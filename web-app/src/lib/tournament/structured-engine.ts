@@ -574,6 +574,7 @@ export class StructuredTournamentEngine {
       stackAfter: table.seats()[seat]?.stack,
       botRange: decision.range,
       botPostflop: decision.postflop,
+      botSizing: decision.sizing,
     });
     if (announce) {
       this.lastAction = `${state.names[seat]} ${decision.action}${

@@ -3,6 +3,7 @@ import type { BotRangeDiagnostics } from "@/lib/bots/preflop-ranges";
 import { choosePreflopRangeDecision } from "@/lib/bots/preflop-ranges";
 import type { BotPostflopDiagnostics } from "@/lib/bots/postflop-texture";
 import { choosePostflopDecision } from "@/lib/bots/postflop-texture";
+import { chooseBotSizing, type BotSizingDiagnostics } from "@/lib/bots/sizing";
 
 export type BotCard = {
   rank: string;
@@ -35,6 +36,7 @@ export type BotDecision = {
   amount?: number;
   range?: BotRangeDiagnostics;
   postflop?: BotPostflopDiagnostics;
+  sizing?: BotSizingDiagnostics;
 };
 
 export function chooseBotDecision(
@@ -47,9 +49,10 @@ export function chooseBotDecision(
     if (canCall) return { action: "call" };
     if (canCheck) return { action: "check" };
   }
-  if (context.street === "preflop") {
-    return choosePreflopRangeDecision(context, random);
-  }
-
-  return choosePostflopDecision(context, random);
+  const decision = context.street === "preflop"
+    ? choosePreflopRangeDecision(context, random)
+    : choosePostflopDecision(context, random);
+  if (decision.action !== "bet" && decision.action !== "raise") return decision;
+  const sizing = chooseBotSizing(context, decision.range, decision.postflop);
+  return { ...decision, amount: sizing.amount, sizing };
 }

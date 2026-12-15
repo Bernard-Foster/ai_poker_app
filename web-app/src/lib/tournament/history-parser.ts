@@ -156,6 +156,18 @@ function parseHand(lines: string[], importIndex: number) {
       }
       continue;
     }
+    const botSizing = line.match(/^BotSizing: (.+)$/);
+    if (botSizing) {
+      const previous = actions.at(-1);
+      if (previous) {
+        try {
+          previous.botSizing = JSON.parse(decodeURIComponent(botSizing[1]));
+        } catch {
+          // Backward-compatible replay ignores malformed optional bot metadata.
+        }
+      }
+      continue;
+    }
     const decision = line.match(/^Decision: (.+)$/);
     if (decision) {
       const previous = actions.at(-1);

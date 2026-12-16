@@ -45,6 +45,7 @@ export function chooseBotSizing(
   context: BotDecisionContext,
   range?: BotRangeDiagnostics,
   postflop?: BotPostflopDiagnostics,
+  icmSizingMultiplier = 1,
 ): BotSizingDiagnostics {
   const minimum = Math.max(0, Math.round(context.minimumBet));
   const maximum = Math.max(minimum, Math.round(context.maximumBet));
@@ -58,7 +59,7 @@ export function chooseBotSizing(
   if (context.street === "preflop") {
     if (context.amountToCall > 0) {
       const raiseFactor = 2.5 + aggression * 0.6 + variance * 0.15;
-      return finalize(context, intent, pot, spr, context.amountToCall * raiseFactor, minimum, maximum);
+      return finalize(context, intent, pot, spr, context.amountToCall * raiseFactor, minimum, maximum, icmSizingMultiplier);
     }
     potFraction = 0.44 + aggression * 0.08 + variance * 0.04;
   } else if (intent === "value") {
@@ -73,7 +74,7 @@ export function chooseBotSizing(
   }
 
   const requested = pot * potFraction;
-  return finalize(context, intent, pot, spr, requested, minimum, maximum);
+  return finalize(context, intent, pot, spr, requested, minimum, maximum, icmSizingMultiplier);
 }
 
 function finalize(
@@ -84,9 +85,10 @@ function finalize(
   requested: number,
   minimum: number,
   maximum: number,
+  icmSizingMultiplier: number,
 ): BotSizingDiagnostics {
   const shortStack = spr <= 1.5;
-  const roundedRequest = Math.max(minimum, Math.round(requested));
+  const roundedRequest = Math.max(minimum, Math.round(requested * icmSizingMultiplier));
   const stackAwareRequest = shortStack ? maximum : roundedRequest;
   const amount = clamp(stackAwareRequest, minimum, maximum);
   return {

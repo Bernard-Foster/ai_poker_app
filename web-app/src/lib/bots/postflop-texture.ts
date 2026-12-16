@@ -1,5 +1,6 @@
 import type { BotCard, BotDecision, BotDecisionContext } from "@/lib/bots/policy";
 import { applyHeroExploit } from "@/lib/bots/exploits";
+import { applyIcmPolicy } from "@/lib/bots/icm";
 
 export const POSTFLOP_POLICY_VERSION = 1;
 
@@ -213,7 +214,8 @@ export function choosePostflopDecision(
   }
 
   const exploit = applyHeroExploit(weights, context, exploitStrong);
-  const selected = weightedChoice(exploit.weights, context.legalActions, random);
+  const icm = applyIcmPolicy(exploit.weights, context, exploitStrong);
+  const selected = weightedChoice(icm.weights, context.legalActions, random);
   const normalizedWeights: Partial<Record<PostflopBucket, number>> = {};
   selected.weights.forEach(([action, weight]) => {
     normalizedWeights[action] = selected.total > 0 ? weight / selected.total : 0;
@@ -243,5 +245,5 @@ export function choosePostflopDecision(
         ),
       ))
     : undefined;
-  return { action: selected.action, amount, postflop: diagnostics, exploit: exploit.diagnostics };
+  return { action: selected.action, amount, postflop: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics };
 }

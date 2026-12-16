@@ -123,6 +123,20 @@ rangedBotAction.botSizing = {
   allIn: false,
   profileId: "calling-station",
 };
+rangedBotAction.botIcm = {
+  icmVersion: 1,
+  policyId: "calling-station:field",
+  stage: "field",
+  remainingPlayers: 24,
+  paidPlaces: 4,
+  stackBb: 25,
+  averageStackBb: 25,
+  pressure: 0,
+  personalityAwareness: 15,
+  weightMultipliers: {},
+  sizingMultiplier: 1,
+  profileId: "calling-station",
+};
 rangedBotAction.botExploit = {
   exploitVersion: 1,
   policyId: "calling-station:baseline",
@@ -139,6 +153,7 @@ rangedBotAction.botExploit = {
 const sizedBotAction = rangedBotAction;
 assert.equal(sizedBotAction.botSizing?.sizingVersion, 1);
 assert.equal(sizedBotAction.botExploit?.exploitVersion, 1);
+assert.equal(sizedBotAction.botIcm?.icmVersion, 1);
 const firstGradedAction = hands[0].actions.find((action) => action.player === "You" && action.snapshot);
 assert(firstGradedAction?.snapshot?.legalActions.length);
 assert(firstGradedAction?.snapshot?.players.some((player) => player.templateId));
@@ -164,6 +179,7 @@ assert(exported.includes("RiverLab Hand"));
 assert(exported.includes("BotRange:"));
 assert(exported.includes("BotSizing:"));
 assert(exported.includes("BotExploit:"));
+assert(exported.includes("BotIcm:"));
 
 const imported = parseRiverLabHistory(exported);
 assert.equal(imported.errors.length, 0);
@@ -179,6 +195,10 @@ assert.deepEqual(
 assert.deepEqual(
   imported.hands[0].actions.find((action) => action.botExploit)?.botExploit,
   sizedBotAction?.botExploit,
+);
+assert.deepEqual(
+  imported.hands[0].actions.find((action) => action.botIcm)?.botIcm,
+  sizedBotAction?.botIcm,
 );
 assert.equal(imported.hands[0].totalPot, hands[0].totalPot);
 assert.deepEqual(imported.hands[0].finalBoard, hands[0].finalBoard);

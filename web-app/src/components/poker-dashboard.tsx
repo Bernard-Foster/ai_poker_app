@@ -58,6 +58,7 @@ import {
 } from "@/lib/tournament/history";
 import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
 import { historyToReviewTemplates } from "@/lib/tournament/history-review";
+import { replayBotActions } from "@/lib/tournament/bot-replay";
 import { recommendBotDrill } from "@/lib/tournament/bot-drills";
 import {
   loadTournamentHistory,
@@ -276,7 +277,7 @@ export function PokerDashboard() {
           )}
           {view === "dojo" && <DojoView onSignIn={() => setAuthOpen(true)} />}
           {view === "tournament" && <TournamentView />}
-          {view === "history" && <HistoryView />}
+          {view === "history" && <HistoryView key={user?.uid ?? "guest"} ownerId={user?.uid} />}
           {view === "ranges" && <RangeCalculatorView />}
           {view === "progress" && <ProgressView key={user?.uid ?? "guest"} ownerId={user?.uid} />}
         </main>
@@ -1622,7 +1623,7 @@ function TournamentView() {
                       <span>{hand.smallBlind}/{hand.bigBlind}/{hand.ante}</span>
                       <span>{hand.finalBoard.map((card) => `${card.rank}${card.suit}`).join(" ")}</span>
                     </div>
-                    <pre>{tournamentHistoryToText(hand)}</pre>
+                    <BotDecisionReplayPanel hand={hand} />
                   </div>
                 </details>
               ))}
@@ -1631,6 +1632,54 @@ function TournamentView() {
         )}
       </div>
     </div>
+  );
+}
+
+function BotDecisionReplayPanel({ hand }: { hand: TournamentHandHistory }) {
+  const replays = replayBotActions(hand.actions);
+  const [activeIndex, setActiveIndex] = useState(0);
+  if (replays.length === 0) return null;
+  const active = replays[Math.min(activeIndex, replays.length - 1)];
+
+  return (
+    <section className="bot-logic-replay" aria-label="Bot decision logic replay">
+      <div className="bot-replay-heading">
+        <div>
+          <span className="eyebrow">Completed hand analysis</span>
+          <h4>Bot logic replay</h4>
+          <p>Policy inputs and adjustments are shown without exposing private hole cards.</p>
+        </div>
+        <div className="bot-replay-controls">
+          <button type="button" aria-label="Previous bot decision" title="Previous bot decision" disabled={activeIndex === 0} onClick={() => setActiveIndex((index) => Math.max(0, index - 1))}><ChevronLeft size={16} /></button>
+          <span>{activeIndex + 1} / {replays.length}</span>
+          <button type="button" aria-label="Next bot decision" title="Next bot decision" disabled={activeIndex === replays.length - 1} onClick={() => setActiveIndex((index) => Math.min(replays.length - 1, index + 1))}><ChevronRight size={16} /></button>
+        </div>
+      </div>
+      <div className="bot-replay-decision">
+        <strong>{active.player} · {active.profileId}</strong>
+        <span>{active.street} · {active.action}{active.amount === undefined ? "" : ` ${active.amount}`}</span>
+      </div>
+      <div className="bot-replay-timeline" aria-label="Replay timeline">
+        {replays.map((replay, index) => (
+          <button className={index === activeIndex ? "is-active" : ""} type="button" key={`${replay.sequence}-${replay.player}`} onClick={() => setActiveIndex(index)}>
+            <span>{replay.street}</span><strong>{replay.action}</strong><small>#{replay.sequence}</small>
+          </button>
+        ))}
+      </div>
+      <div className="bot-replay-steps">
+        {active.steps.map((step, index) => (
+          <article key={step.id}>
+            <span>{String(index + 1).padStart(2, "0")}</span>
+            <div>
+              <strong>{step.label}</strong>
+              <p>{step.summary}</p>
+              <dl>{step.facts.map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>
+            </div>
+          </article>
+        ))}
+      </div>
+      <div className="bot-replay-defense"><Sparkles size={15} /><p><strong>Defensive read</strong>{active.defensiveRead}</p></div>
+    </section>
   );
 }
 
@@ -1645,9 +1694,13 @@ const tournamentHistory = [
   { name: "Sunday Deep Stack", when: "Nov 28 · 112 hands", stage: "Early stage", decision: "Position leaks", score: 69, detail: "Opening the cutoff too wide and under-defending the big blind created the largest score loss.", source: "Imported" },
 ];
 
-function HistoryView() {
+function HistoryView({ ownerId }: { ownerId?: string }) {
   const [filter, setFilter] = useState("All");
   const [selected, setSelected] = useState<string | null>(null);
+  const [localHistory, setLocalHistory] = useState<TournamentHandHistory[]>(() => loadTournamentHistory(ownerId));
+  useEffect(() => subscribeTournamentHistory(() => {
+    setLocalHistory(loadTournamentHistory(ownerId));
+  }, ownerId), [ownerId]);
   const filteredHistory = filter === "All" ? tournamentHistory : tournamentHistory.filter((entry) => entry.source === filter);
 
   return (
@@ -1656,6 +1709,21 @@ function HistoryView() {
         <div><span className="eyebrow">Analysis archive</span><h2>Your tournament history</h2></div>
         <label className="history-filter"><Clock3 size={16} /><select value={filter} onChange={(event) => setFilter(event.target.value)}><option>All</option><option>Imported</option><option>Simulation</option><option>Manual</option></select></label>
       </div>
+      {localHistory.length > 0 && (
+        <section className="history-replays">
+          <div className="panel-heading"><strong>RiverLab bot replays</strong><span>{localHistory.length} saved hands</span></div>
+          {[...localHistory].reverse().slice(0, 8).map((hand) => (
+            <details className="tournament-hand" key={hand.id}>
+              <summary>
+                <span>Hand {hand.handNumber} · {hand.tableId}</span>
+                <strong>{hand.winners.map((winner) => winner.name).join(", ") || "Complete"}</strong>
+                <small>{hand.actions.filter((action) => action.botRange || action.botPostflop).length} bot decisions</small>
+              </summary>
+              <div className="tournament-hand-body"><BotDecisionReplayPanel hand={hand} /></div>
+            </details>
+          ))}
+        </section>
+      )}
       <div className="history-list">
         <div className="history-head"><span>Tournament</span><span>Stage</span><span>Key decision</span><span>Score</span></div>
         {filteredHistory.map((entry) => (

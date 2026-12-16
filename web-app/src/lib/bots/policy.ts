@@ -5,6 +5,7 @@ import type { BotPostflopDiagnostics } from "@/lib/bots/postflop-texture";
 import { choosePostflopDecision } from "@/lib/bots/postflop-texture";
 import { chooseBotSizing, type BotSizingDiagnostics } from "@/lib/bots/sizing";
 import type { BotExploitDiagnostics, HeroTendencyState } from "@/lib/bots/exploits";
+import type { BotIcmContext, BotIcmDiagnostics } from "@/lib/bots/icm";
 
 export type BotCard = {
   rank: string;
@@ -31,6 +32,7 @@ export type BotDecisionContext = {
   minimumBet: number;
   maximumBet: number;
   heroTendencies?: HeroTendencyState;
+  tournament?: BotIcmContext;
 };
 
 export type BotDecision = {
@@ -40,6 +42,7 @@ export type BotDecision = {
   postflop?: BotPostflopDiagnostics;
   sizing?: BotSizingDiagnostics;
   exploit?: BotExploitDiagnostics;
+  icm?: BotIcmDiagnostics;
 };
 
 export function chooseBotDecision(
@@ -56,6 +59,11 @@ export function chooseBotDecision(
     ? choosePreflopRangeDecision(context, random)
     : choosePostflopDecision(context, random);
   if (decision.action !== "bet" && decision.action !== "raise") return decision;
-  const sizing = chooseBotSizing(context, decision.range, decision.postflop);
+  const sizing = chooseBotSizing(
+    context,
+    decision.range,
+    decision.postflop,
+    decision.icm?.sizingMultiplier ?? 1,
+  );
   return { ...decision, amount: sizing.amount, sizing };
 }

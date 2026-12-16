@@ -180,6 +180,18 @@ function parseHand(lines: string[], importIndex: number) {
       }
       continue;
     }
+    const botIcm = line.match(/^BotIcm: (.+)$/);
+    if (botIcm) {
+      const previous = actions.at(-1);
+      if (previous) {
+        try {
+          previous.botIcm = JSON.parse(decodeURIComponent(botIcm[1]));
+        } catch {
+          // Backward-compatible replay ignores malformed optional bot metadata.
+        }
+      }
+      continue;
+    }
     const decision = line.match(/^Decision: (.+)$/);
     if (decision) {
       const previous = actions.at(-1);

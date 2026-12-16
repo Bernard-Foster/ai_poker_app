@@ -45,7 +45,7 @@ Example: `RL-2.0.1-005`
 | RL-2.2.0-003 | Add history-derived Bot Tells analytics with profile/position grouping, exact opportunity denominators, and sample-gated Dojo drill recommendations. | Complete for feature validation | Progress analytics, bot drill selector, dashboard | Analytics and recommendation smoke, tournament suite, production build |
 | RL-2.2.0-004 | Add sizing intelligence from pot, stack-to-pot ratio, value/bluff intent, profile, street, and short-stack constraints. | Complete for feature validation | Bot sizing policy, tournament engines, history diagnostics | Legal bounds, profile sizing, all-in, SPR, history round-trip, tournament suite |
 | RL-2.2.0-005 | Add bounded exploit tendencies from accumulated Hero actions without changing neutral grading. | Complete for feature validation | Bot adaptation policy, both tournament engines, history diagnostics | Sample gates, fold/call/c-bet fixtures, policy integration, history round-trip, tournament suite |
-| RL-2.2.0-006 | Add ICM-aware personality for pay jumps, short-stack risk, tightening near jumps, and tournament survival pressure. | Planned | Tournament context, bot policy, payout model | Pay-jump fixtures, short-stack behavior, non-ICM compatibility, no-GTO boundary |
+| RL-2.2.0-006 | Add bounded ICM-aware personality plus interactive bot-decision logic replay without exposing exact private cards. | Complete for feature validation | Tournament context, bot policy, history, dashboard replay | Bubble and short-stack fixtures, private-data replay test, history round-trip, production build |
 
 ## Planned
 

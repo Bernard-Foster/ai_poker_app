@@ -541,6 +541,13 @@ export class StructuredTournamentEngine {
       (action) => action.street === "preflop" &&
         (action.type === "bet" || action.type === "raise"),
     ).length;
+    const activeStacks = this.tables.flatMap((candidate) =>
+      (candidate.table.seats() as Array<{ totalChips: number } | null>)
+        .flatMap((player) => player && player.totalChips > 0 ? [player.totalChips] : []),
+    );
+    const averageStackBb = activeStacks.reduce((sum, stack) => sum + stack, 0)
+      / Math.max(1, activeStacks.length)
+      / Math.max(1, this.currentLevel().bigBlind);
     const decision = chooseBotDecision({
       template,
       holeCards: holeCards.map(cardToPublic),
@@ -562,6 +569,13 @@ export class StructuredTournamentEngine {
       minimumBet: legal.chipRange?.min ?? table.forcedBets().bigBlind,
       maximumBet: legal.chipRange?.max ?? seatState?.stack ?? 0,
       heroTendencies: this.heroTendencies,
+      tournament: {
+        remainingPlayers: this.remainingPlayers(),
+        fieldSize: this.preset.fieldSize,
+        paidPlaces: Math.max(1, Math.min(Math.floor(this.preset.fieldSize / 2), Math.ceil(this.preset.fieldSize * 0.15))),
+        stackBb: (seatState?.stack ?? 0) / Math.max(1, this.currentLevel().bigBlind),
+        averageStackBb,
+      },
     }, this.random);
     const potBefore = this.livePot(state);
     const stackBefore = seatState?.stack ?? 0;
@@ -583,6 +597,7 @@ export class StructuredTournamentEngine {
       botPostflop: decision.postflop,
       botSizing: decision.sizing,
       botExploit: decision.exploit,
+      botIcm: decision.icm,
     });
     if (announce) {
       this.lastAction = `${state.names[seat]} ${decision.action}${

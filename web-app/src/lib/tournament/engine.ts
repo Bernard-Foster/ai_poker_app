@@ -471,6 +471,12 @@ export class TournamentEngine {
       (total, player) => total + (player?.betSize ?? 0),
       0,
     );
+    const allStacks = [...this.table.seats(), ...(this.secondaryTable?.seats() ?? [])]
+      .flatMap((player) => player && player.totalChips > 0 ? [player.totalChips] : []);
+    const fieldSize = 24;
+    const averageStackBb = allStacks.reduce((sum, stack) => sum + stack, 0)
+      / Math.max(1, allStacks.length)
+      / Math.max(1, this.currentBlinds().bigBlind);
     const decision = chooseBotDecision(
       {
         template,
@@ -492,6 +498,13 @@ export class TournamentEngine {
         minimumBet: legal.chipRange?.min ?? table.forcedBets().bigBlind,
         maximumBet: legal.chipRange?.max ?? seatState?.stack ?? 0,
         heroTendencies: this.heroTendencies,
+        tournament: {
+          remainingPlayers: allStacks.length,
+          fieldSize: Math.max(allStacks.length, fieldSize),
+          paidPlaces: Math.max(1, Math.ceil(Math.max(allStacks.length, fieldSize) * 0.15)),
+          stackBb: (seatState?.stack ?? 0) / Math.max(1, this.currentBlinds().bigBlind),
+          averageStackBb,
+        },
       },
       this.random,
     );

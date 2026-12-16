@@ -1,6 +1,7 @@
 import type { BotCard, BotDecision, BotDecisionContext } from "@/lib/bots/policy";
 import { applyHeroExploit } from "@/lib/bots/exploits";
 import { applyIcmPolicy } from "@/lib/bots/icm";
+import { traceStage, type BotDecisionTrace } from "@/lib/bots/trace";
 
 export const PREFLOP_RANGE_VERSION = 1;
 
@@ -129,13 +130,14 @@ function weightedChoice(
     legal.has(action as RangeBucket) && (weight ?? 0) > 0,
   ) as Array<[RangeBucket, number]>;
   const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
-  if (total <= 0) return { action: (legalActions[0] ?? "fold") as RangeBucket, weights: entries, total };
-  let roll = random() * total;
+  if (total <= 0) return { action: (legalActions[0] ?? "fold") as RangeBucket, weights: entries, total, randomUnit: 0, roll: 0 };
+  const randomUnit = random();
+  let roll = randomUnit * total;
   for (const [action, weight] of entries) {
     roll -= weight;
-    if (roll <= 0) return { action, weights: entries, total };
+    if (roll <= 0) return { action, weights: entries, total, randomUnit, roll: randomUnit * total };
   }
-  return { action: entries.at(-1)![0], weights: entries, total };
+  return { action: entries.at(-1)![0], weights: entries, total, randomUnit, roll: randomUnit * total };
 }
 
 export function choosePreflopRangeDecision(
@@ -185,15 +187,122 @@ export function choosePreflopRangeDecision(
       : { fold: Math.max(35, 74 + profile.foldToThreeBet * 0.24), call: Math.max(2, profile.callingStation * 0.24) };
   }
 
+  const baseWeights = { ...weights };
   const strong = currentSituation === "unopened" && strength >= openThreshold;
   const exploit = applyHeroExploit(weights, context, strong);
   const icm = applyIcmPolicy(exploit.weights, context, strong);
   weights = icm.weights;
   const selected = weightedChoice(weights, context.legalActions, random);
+  const legalWeights = Object.fromEntries(selected.weights);
   const normalizedWeights: Partial<Record<RangeBucket, number>> = {};
   selected.weights.forEach(([action, weight]) => {
     normalizedWeights[action] = selected.total > 0 ? weight / selected.total : 0;
   });
+  const trace: BotDecisionTrace = {
+    traceVersion: 1,
+    policyId: `${context.template.id}:preflop:${position}:${currentSituation}`,
+    profileId: context.template.id,
+    street: "preflop",
+    selectedAction: selected.action,
+    stages: [
+      traceStage(1, "context", "Decision context", {
+        holeCards: context.holeCards.map((card) => `${card.rank}${card.suit}`),
+        board: context.board.map((card) => `${card.rank}${card.suit}`),
+        seat: context.seat,
+        buttonSeat: context.buttonSeat,
+        activePlayers: context.activePlayers,
+        activeSeats: context.activeSeats,
+        numSeats: context.numSeats,
+        stack: context.stack,
+        potBeforeAction: context.potBeforeAction,
+        amountToCall: context.amountToCall,
+        preflopRaises: context.preflopRaises,
+        legalActions: context.legalActions,
+        minimumBet: context.minimumBet,
+        maximumBet: context.maximumBet,
+        profileVariables: context.template.variables,
+        heroTendencies: context.heroTendencies ?? null,
+        tournament: context.tournament ?? null,
+      }, {}, {}),
+      traceStage(2, "classification", "Range classification", {
+        handClass: handClass(context.holeCards),
+        handStrength: strength,
+        position,
+        situation: currentSituation,
+      }, {
+        openingThreshold: openThreshold,
+        facingThreshold: defendThreshold,
+        strong,
+      }, {
+        selectedRangeBranch: currentSituation,
+      }),
+      traceStage(3, "base-weights", "Profile base weights", {
+        position,
+        situation: currentSituation,
+        profileId: context.template.id,
+        inOpeningRange: strength >= openThreshold,
+        inDefenseRange: strength >= defendThreshold,
+        premiumFacingThreeBet: strength >= 78,
+      }, {
+        rangeBranch: currentSituation,
+        profileOpenModifier: profileOpenModifier(profile.openFrequency),
+        formulas: currentSituation === "unopened"
+          ? { raise: "min(96, 55 + aggression * 0.45)", call: "max(2, callingStation * 0.18)" }
+          : currentSituation === "facing-open"
+            ? { fold: "foldToThreeBet / aggression branch", call: "30 + callingStation * 0.48 or passive branch", raise: "aggression * 0.5 + bluffFrequency * 0.16" }
+            : { fold: "premium or non-premium 3-bet defense", call: "callingStation premium or non-premium branch", raise: "8 + aggression * 0.36, premium only" },
+      }, { weights: baseWeights }),
+      traceStage(4, "exploit", "Hero tendency adjustment", {
+        beforeWeights: baseWeights,
+        strategy: exploit.diagnostics.strategy,
+        foldToBet: exploit.diagnostics.foldToBet,
+        callFacingBet: exploit.diagnostics.callFacingBet,
+        heroVpip: exploit.diagnostics.heroVpip,
+        samples: exploit.diagnostics.samples,
+      }, {
+        sampleMinimum: 4,
+        foldToBetThreshold: 0.65,
+        callFacingBetThreshold: 0.6,
+        activated: exploit.diagnostics.strategy !== "baseline",
+        strong,
+        multipliers: exploit.diagnostics.weightMultipliers,
+      }, { afterWeights: exploit.weights }),
+      traceStage(5, "icm", "Tournament pressure adjustment", {
+        beforeWeights: exploit.weights,
+        stage: icm.diagnostics.stage,
+        pressure: icm.diagnostics.pressure,
+        stackBb: icm.diagnostics.stackBb,
+        averageStackBb: icm.diagnostics.averageStackBb,
+        remainingPlayers: icm.diagnostics.remainingPlayers,
+        paidPlaces: icm.diagnostics.paidPlaces,
+      }, {
+        bubbleDistance: icm.diagnostics.remainingPlayers - icm.diagnostics.paidPlaces,
+        mediumStack: icm.diagnostics.stackBb > 12 && icm.diagnostics.stackBb < icm.diagnostics.averageStackBb * 1.35,
+        shortStack: icm.diagnostics.stackBb <= 12,
+        strong,
+        multipliers: icm.diagnostics.weightMultipliers,
+        sizingMultiplier: icm.diagnostics.sizingMultiplier,
+      }, { afterWeights: icm.weights }),
+      traceStage(6, "legal-filter", "Legal action filtering", {
+        candidateWeights: weights,
+        legalActions: context.legalActions,
+      }, { removeIllegalAndZeroWeight: true }, {
+        weights: legalWeights,
+        totalWeight: selected.total,
+      }),
+      traceStage(7, "selection", "Weighted action selection", {
+        randomUnit: selected.randomUnit,
+        totalWeight: selected.total,
+        normalizedWeights,
+      }, {
+        roll: selected.roll,
+        firstCumulativeWeightReached: selected.action,
+      }, {
+        selectedAction: selected.action,
+        selectedFrequency: selected.total > 0 ? (legalWeights[selected.action] ?? 0) / selected.total : 0,
+      }),
+    ],
+  };
   const selectedFrequency = normalizedWeights[selected.action] ?? 0;
   const diagnostics: BotRangeDiagnostics = {
     rangeVersion: PREFLOP_RANGE_VERSION,
@@ -209,9 +318,9 @@ export function choosePreflopRangeDecision(
   };
 
   if (selected.action === "raise") {
-    return { action: "raise", amount: context.minimumBet, range: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics };
+    return { action: "raise", amount: context.minimumBet, range: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics, trace };
   }
-  if (selected.action === "call") return { action: "call", range: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics };
-  if (selected.action === "check") return { action: "check", range: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics };
-  return { action: "fold", range: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics };
+  if (selected.action === "call") return { action: "call", range: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics, trace };
+  if (selected.action === "check") return { action: "check", range: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics, trace };
+  return { action: "fold", range: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics, trace };
 }

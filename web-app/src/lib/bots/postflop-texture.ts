@@ -1,6 +1,7 @@
 import type { BotCard, BotDecision, BotDecisionContext } from "@/lib/bots/policy";
 import { applyHeroExploit } from "@/lib/bots/exploits";
 import { applyIcmPolicy } from "@/lib/bots/icm";
+import { traceStage, type BotDecisionTrace } from "@/lib/bots/trace";
 
 export const POSTFLOP_POLICY_VERSION = 1;
 
@@ -147,13 +148,16 @@ function weightedChoice(
     action: (legalActions[0] ?? "fold") as PostflopBucket,
     weights: entries,
     total,
+    randomUnit: 0,
+    roll: 0,
   };
-  let roll = random() * total;
+  const randomUnit = random();
+  let roll = randomUnit * total;
   for (const [action, weight] of entries) {
     roll -= weight;
-    if (roll <= 0) return { action, weights: entries, total };
+    if (roll <= 0) return { action, weights: entries, total, randomUnit, roll: randomUnit * total };
   }
-  return { action: entries.at(-1)![0], weights: entries, total };
+  return { action: entries.at(-1)![0], weights: entries, total, randomUnit, roll: randomUnit * total };
 }
 
 export function choosePostflopDecision(
@@ -176,6 +180,9 @@ export function choosePostflopDecision(
   const strengthScore = clamp(texture.strength + drawStrength + variables.aggression / 12 - texturePenalty);
   const weights: Partial<Record<PostflopBucket, number>> = {};
   let exploitStrong = false;
+  let continuationThreshold: number | null = null;
+  let raiseThreshold: number | null = null;
+  let betThreshold: number | null = null;
 
   if (facingBet) {
     const required = clamp(
@@ -183,36 +190,40 @@ export function choosePostflopDecision(
       22,
       86,
     );
-    const raiseThreshold = clamp(
+    const requiredRaiseThreshold = clamp(
       76 - variables.aggression * 0.18 - variables.thinValue * 0.08 - drawStrength * 0.12,
       42,
       82,
     );
+    continuationThreshold = required;
+    raiseThreshold = requiredRaiseThreshold;
     weights.fold = strengthScore < required
       ? Math.max(12, 96 - variables.callingStation * 0.42)
       : Math.max(2, variables.foldToThreeBet * 0.1);
     weights.call = strengthScore >= required
       ? Math.min(84, 28 + variables.callingStation * 0.6 + drawStrength)
       : Math.max(1, variables.callingStation * 0.14 + drawStrength * 0.45);
-    weights.raise = strengthScore >= raiseThreshold
+    weights.raise = strengthScore >= requiredRaiseThreshold
       ? Math.min(42, variables.aggression * 0.42 + variables.thinValue * 0.25 + drawStrength * 0.15)
       : texture.draw === "combo-draw" ? variables.bluffFrequency * 0.08 : 0;
-    exploitStrong = strengthScore >= raiseThreshold;
+    exploitStrong = strengthScore >= requiredRaiseThreshold;
   } else {
-    const betThreshold = clamp(
+    const calculatedBetThreshold = clamp(
       58 - variables.aggression * 0.14 - variables.cBetFrequency * 0.08 + texturePenalty,
       28,
       72,
     );
-    weights.check = strengthScore >= betThreshold
+    betThreshold = calculatedBetThreshold;
+    weights.check = strengthScore >= calculatedBetThreshold
       ? Math.max(8, 72 - variables.aggression * 0.48)
       : Math.max(18, 76 - variables.bluffFrequency * 0.35);
-    weights.bet = strengthScore >= betThreshold
+    weights.bet = strengthScore >= calculatedBetThreshold
       ? Math.min(82, variables.aggression * 0.62 + variables.thinValue * 0.3)
       : Math.min(62, variables.bluffFrequency * (texture.boardTexture === "dry" ? 0.55 : 0.32));
-    exploitStrong = strengthScore >= betThreshold;
+    exploitStrong = strengthScore >= calculatedBetThreshold;
   }
 
+  const baseWeights = { ...weights };
   const exploit = applyHeroExploit(weights, context, exploitStrong);
   const icm = applyIcmPolicy(exploit.weights, context, exploitStrong);
   const selected = weightedChoice(icm.weights, context.legalActions, random);
@@ -220,6 +231,117 @@ export function choosePostflopDecision(
   selected.weights.forEach(([action, weight]) => {
     normalizedWeights[action] = selected.total > 0 ? weight / selected.total : 0;
   });
+  const legalWeights = Object.fromEntries(selected.weights);
+  const trace: BotDecisionTrace = {
+    traceVersion: 1,
+    policyId: `${context.template.id}:${context.street}:postflop`,
+    profileId: context.template.id,
+    street: context.street,
+    selectedAction: selected.action,
+    stages: [
+      traceStage(1, "context", "Decision context", {
+        holeCards: context.holeCards.map((card) => `${card.rank}${card.suit}`),
+        board: context.board.map((card) => `${card.rank}${card.suit}`),
+        seat: context.seat,
+        buttonSeat: context.buttonSeat,
+        activePlayers: context.activePlayers,
+        activeSeats: context.activeSeats,
+        numSeats: context.numSeats,
+        stack: context.stack,
+        potBeforeAction: context.potBeforeAction,
+        amountToCall: context.amountToCall,
+        legalActions: context.legalActions,
+        minimumBet: context.minimumBet,
+        maximumBet: context.maximumBet,
+        profileVariables: context.template.variables,
+        heroTendencies: context.heroTendencies ?? null,
+        tournament: context.tournament ?? null,
+      }, {}, {}),
+      traceStage(2, "classification", "Postflop classification and strength", {
+        boardTexture: texture.boardTexture,
+        paired: texture.paired,
+        monotone: texture.monotone,
+        straightPressure: texture.straightPressure,
+        draw: texture.draw,
+        madeClass: texture.madeClass,
+        rawHandStrength: texture.strength,
+      }, {
+        drawStrength,
+        texturePenalty,
+        aggressionComponent: variables.aggression / 12,
+        strengthFormula: `${texture.strength} + ${drawStrength} + ${variables.aggression / 12} - ${texturePenalty}`,
+        potOddsPercent: potOdds,
+        continuationThreshold,
+        raiseThreshold,
+        betThreshold,
+      }, {
+        strengthScore,
+        facingBet,
+        exploitStrong,
+      }),
+      traceStage(3, "base-weights", "Profile base weights", {
+        facingBet,
+        boardTexture: texture.boardTexture,
+        draw: texture.draw,
+        madeClass: texture.madeClass,
+        exploitStrong,
+      }, {
+        formulas: facingBet
+          ? { fold: "96 - callingStation * 0.42 or foldToThreeBet * 0.1", call: "28 + callingStation * 0.6 + drawStrength", raise: "aggression * 0.42 + thinValue * 0.25 + drawStrength * 0.15" }
+          : { check: "72 - aggression * 0.48 or 76 - bluffFrequency * 0.35", bet: "aggression * 0.62 + thinValue * 0.3 or bluffFrequency * boardTexture factor" },
+      }, { weights: baseWeights }),
+      traceStage(4, "exploit", "Hero tendency adjustment", {
+        beforeWeights: baseWeights,
+        strategy: exploit.diagnostics.strategy,
+        foldToBet: exploit.diagnostics.foldToBet,
+        callFacingBet: exploit.diagnostics.callFacingBet,
+        heroVpip: exploit.diagnostics.heroVpip,
+        heroCBet: exploit.diagnostics.heroCBet,
+        samples: exploit.diagnostics.samples,
+      }, {
+        sampleMinimum: 4,
+        foldToBetThreshold: 0.65,
+        callFacingBetThreshold: 0.6,
+        activated: exploit.diagnostics.strategy !== "baseline",
+        strong: exploitStrong,
+        multipliers: exploit.diagnostics.weightMultipliers,
+      }, { afterWeights: exploit.weights }),
+      traceStage(5, "icm", "Tournament pressure adjustment", {
+        beforeWeights: exploit.weights,
+        stage: icm.diagnostics.stage,
+        pressure: icm.diagnostics.pressure,
+        stackBb: icm.diagnostics.stackBb,
+        averageStackBb: icm.diagnostics.averageStackBb,
+        remainingPlayers: icm.diagnostics.remainingPlayers,
+        paidPlaces: icm.diagnostics.paidPlaces,
+      }, {
+        bubbleDistance: icm.diagnostics.remainingPlayers - icm.diagnostics.paidPlaces,
+        mediumStack: icm.diagnostics.stackBb > 12 && icm.diagnostics.stackBb < icm.diagnostics.averageStackBb * 1.35,
+        shortStack: icm.diagnostics.stackBb <= 12,
+        strong: exploitStrong,
+        multipliers: icm.diagnostics.weightMultipliers,
+        sizingMultiplier: icm.diagnostics.sizingMultiplier,
+      }, { afterWeights: icm.weights }),
+      traceStage(6, "legal-filter", "Legal action filtering", {
+        candidateWeights: icm.weights,
+        legalActions: context.legalActions,
+      }, { removeIllegalAndZeroWeight: true }, {
+        weights: legalWeights,
+        totalWeight: selected.total,
+      }),
+      traceStage(7, "selection", "Weighted action selection", {
+        randomUnit: selected.randomUnit,
+        totalWeight: selected.total,
+        normalizedWeights,
+      }, {
+        roll: selected.roll,
+        firstCumulativeWeightReached: selected.action,
+      }, {
+        selectedAction: selected.action,
+        selectedFrequency: normalizedWeights[selected.action] ?? 0,
+      }),
+    ],
+  };
   const diagnostics: BotPostflopDiagnostics = {
     policyVersion: POSTFLOP_POLICY_VERSION,
     policyId: `${context.template.id}:${context.street}:${texture.boardTexture}:${texture.draw}`,
@@ -245,5 +367,5 @@ export function choosePostflopDecision(
         ),
       ))
     : undefined;
-  return { action: selected.action, amount, postflop: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics };
+  return { action: selected.action, amount, postflop: diagnostics, exploit: exploit.diagnostics, icm: icm.diagnostics, trace };
 }

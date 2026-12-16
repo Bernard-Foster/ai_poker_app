@@ -85,12 +85,59 @@ const replay = replayBotDecision(action);
 assert(replay);
 assert.equal(replay.steps.length, 5);
 assert.equal(replay.profileId, "nit-1");
+assert.equal(replay.source, "legacy-diagnostics");
 assert(replay.defensiveRead.includes("pressure folds"));
 const visible = JSON.stringify(replay);
 assert(!visible.includes("AKs"));
 assert(!visible.includes("handClass"));
 assert(!visible.includes("handStrength"));
 assert(visible.includes("Tournament pressure"));
+
+const exactReplay = replayBotDecision({
+  ...action,
+  botTrace: {
+    traceVersion: 1,
+    policyId: "nit-1:flop:postflop",
+    profileId: "nit-1",
+    street: "flop",
+    selectedAction: "bet",
+    selectedAmount: 450,
+    stages: [
+      {
+        sequence: 1,
+        kind: "context",
+        label: "Decision context",
+        inputs: { holeCards: ["As", "Kh"], board: ["Ac", "8d", "3s"], potBeforeAction: 1000 },
+        operations: {},
+        outputs: {},
+      },
+      {
+        sequence: 2,
+        kind: "selection",
+        label: "Weighted action selection",
+        inputs: { randomUnit: 0.42, normalizedWeights: { bet: 0.7, check: 0.3 } },
+        operations: { roll: 42, totalWeight: 100 },
+        outputs: { selectedAction: "bet" },
+      },
+      {
+        sequence: 3,
+        kind: "sizing",
+        label: "Exact amount construction",
+        inputs: { baseRequestedAmount: 450, icmSizingMultiplier: 0.93 },
+        operations: { formula: "450 * 0.93 = 419" },
+        outputs: { finalAmount: 450 },
+      },
+    ],
+  },
+});
+assert(exactReplay);
+assert.equal(exactReplay.source, "exact-trace");
+assert.equal(exactReplay.steps.length, 3);
+const exactVisible = JSON.stringify(exactReplay);
+assert(exactVisible.includes("As"));
+assert(exactVisible.includes("Kh"));
+assert(exactVisible.includes("0.42"));
+assert(exactVisible.includes("450 * 0.93 = 419"));
 
 assert.equal(replayBotDecision({ sequence: 1, street: "flop", type: "check", player: "Nit-1" }), null);
 console.log("bot replay smoke passed");

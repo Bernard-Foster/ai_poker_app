@@ -16,6 +16,7 @@ export type BotDecisionReplay = {
   amount?: number;
   steps: BotReplayStep[];
   defensiveRead: string;
+  source: "exact-trace" | "legacy-diagnostics";
 };
 
 function percent(value: number) {
@@ -30,11 +31,44 @@ function weights(values: Partial<Record<string, number>>) {
     .join(" · ");
 }
 
+function exactValue(value: unknown): string {
+  if (typeof value === "number") return Number.isInteger(value) ? String(value) : String(Math.round(value * 1_000_000) / 1_000_000);
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (value === null || value === undefined) return "null";
+  if (typeof value === "string") return value;
+  return JSON.stringify(value);
+}
+
 export function replayBotDecision(action: TournamentHistoryAction): BotDecisionReplay | null {
-  if (!action.player || (!action.botRange && !action.botPostflop && !action.botSizing && !action.botExploit && !action.botIcm)) {
+  if (!action.player || (!action.botTrace && !action.botRange && !action.botPostflop && !action.botSizing && !action.botExploit && !action.botIcm)) {
     return null;
   }
-  const profileId = action.botRange?.profileId ?? action.botPostflop?.profileId ?? action.botSizing?.profileId ?? action.botExploit?.profileId ?? action.botIcm?.profileId ?? "bot";
+  const profileId = action.botTrace?.profileId ?? action.botRange?.profileId ?? action.botPostflop?.profileId ?? action.botSizing?.profileId ?? action.botExploit?.profileId ?? action.botIcm?.profileId ?? "bot";
+  if (action.botTrace) {
+    const steps = action.botTrace.stages
+      .sort((left, right) => left.sequence - right.sequence)
+      .map((stage) => ({
+        id: `${stage.kind}-${stage.sequence}`,
+        label: stage.label,
+        summary: `Exact stage ${stage.sequence}: ${stage.kind.replaceAll("-", " ")}`,
+        facts: [
+          ...Object.entries(stage.inputs).map(([key, value]) => ({ label: `input · ${key}`, value: exactValue(value) })),
+          ...Object.entries(stage.operations).map(([key, value]) => ({ label: `operation · ${key}`, value: exactValue(value) })),
+          ...Object.entries(stage.outputs).map(([key, value]) => ({ label: `output · ${key}`, value: exactValue(value) })),
+        ],
+      }));
+    return {
+      sequence: action.sequence,
+      player: action.player,
+      profileId,
+      street: action.street,
+      action: action.botTrace.selectedAction,
+      amount: action.botTrace.selectedAmount ?? action.amount,
+      steps,
+      defensiveRead: `This is the exact persisted runtime trace for policy ${action.botTrace.policyId}. No separate interpretation was used.`,
+      source: "exact-trace",
+    };
+  }
   const steps: BotReplayStep[] = [];
 
   if (action.botRange) {
@@ -126,6 +160,7 @@ export function replayBotDecision(action: TournamentHistoryAction): BotDecisionR
     amount: action.amount,
     steps,
     defensiveRead: exploitRead,
+    source: "legacy-diagnostics",
   };
 }
 

@@ -192,6 +192,18 @@ function parseHand(lines: string[], importIndex: number) {
       }
       continue;
     }
+    const botTrace = line.match(/^BotTrace: (.+)$/);
+    if (botTrace) {
+      const previous = actions.at(-1);
+      if (previous) {
+        try {
+          previous.botTrace = JSON.parse(decodeURIComponent(botTrace[1]));
+        } catch {
+          // Backward-compatible replay ignores malformed optional bot metadata.
+        }
+      }
+      continue;
+    }
     const decision = line.match(/^Decision: (.+)$/);
     if (decision) {
       const previous = actions.at(-1);

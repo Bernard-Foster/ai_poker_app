@@ -598,6 +598,7 @@ export class StructuredTournamentEngine {
       botSizing: decision.sizing,
       botExploit: decision.exploit,
       botIcm: decision.icm,
+      botTrace: decision.trace,
     });
     if (announce) {
       this.lastAction = `${state.names[seat]} ${decision.action}${

@@ -1647,7 +1647,7 @@ function BotDecisionReplayPanel({ hand }: { hand: TournamentHandHistory }) {
         <div>
           <span className="eyebrow">Completed hand analysis</span>
           <h4>Bot logic replay</h4>
-          <p>Policy inputs and adjustments are shown without exposing private hole cards.</p>
+          <p>{active.source === "exact-trace" ? "Exact persisted runtime trace, including cards and intermediate calculations." : "Legacy history reconstructed from compact diagnostics; exact runtime trace was not recorded."}</p>
         </div>
         <div className="bot-replay-controls">
           <button type="button" aria-label="Previous bot decision" title="Previous bot decision" disabled={activeIndex === 0} onClick={() => setActiveIndex((index) => Math.max(0, index - 1))}><ChevronLeft size={16} /></button>
@@ -1657,7 +1657,7 @@ function BotDecisionReplayPanel({ hand }: { hand: TournamentHandHistory }) {
       </div>
       <div className="bot-replay-decision">
         <strong>{active.player} · {active.profileId}</strong>
-        <span>{active.street} · {active.action}{active.amount === undefined ? "" : ` ${active.amount}`}</span>
+        <span>{active.source === "exact-trace" ? "Exact trace" : "Legacy"} · {active.street} · {active.action}{active.amount === undefined ? "" : ` ${active.amount}`}</span>
       </div>
       <div className="bot-replay-timeline" aria-label="Replay timeline">
         {replays.map((replay, index) => (

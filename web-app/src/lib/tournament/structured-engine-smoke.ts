@@ -107,6 +107,10 @@ assert.equal(rangedBotAction.botRange.rangeVersion, 1);
 assert(rangedBotAction.botRange.handClass.length >= 2);
 assert(rangedBotAction.botRange.position);
 assert(rangedBotAction.botRange.situation);
+assert(rangedBotAction.botTrace);
+assert.equal(rangedBotAction.botTrace.traceVersion, 1);
+assert(rangedBotAction.botTrace.stages.some((stage) => stage.kind === "context"));
+assert(rangedBotAction.botTrace.stages.some((stage) => stage.kind === "selection"));
 rangedBotAction.botSizing = {
   sizingVersion: 1,
   policyId: "calling-station:preflop:value:standard",
@@ -180,6 +184,7 @@ assert(exported.includes("BotRange:"));
 assert(exported.includes("BotSizing:"));
 assert(exported.includes("BotExploit:"));
 assert(exported.includes("BotIcm:"));
+assert(exported.includes("BotTrace:"));
 
 const imported = parseRiverLabHistory(exported);
 assert.equal(imported.errors.length, 0);
@@ -199,6 +204,10 @@ assert.deepEqual(
 assert.deepEqual(
   imported.hands[0].actions.find((action) => action.botIcm)?.botIcm,
   sizedBotAction?.botIcm,
+);
+assert.deepEqual(
+  imported.hands[0].actions.find((action) => action.botTrace)?.botTrace,
+  sizedBotAction?.botTrace,
 );
 assert.equal(imported.hands[0].totalPot, hands[0].totalPot);
 assert.deepEqual(imported.hands[0].finalBoard, hands[0].finalBoard);

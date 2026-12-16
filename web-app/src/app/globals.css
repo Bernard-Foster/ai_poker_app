@@ -2668,6 +2668,7 @@ a:focus-visible {
 
 .bot-replay-steps dd {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 8px;
   line-height: 1.35;
   text-align: right;

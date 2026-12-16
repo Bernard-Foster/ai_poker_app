@@ -11,7 +11,12 @@ export type BotSizingDiagnostics = {
   street: BotDecisionContext["street"];
   potBeforeAction: number;
   stackToPotRatio: number;
+  basePotFraction?: number;
+  baseRequestedAmount?: number;
+  icmSizingMultiplier?: number;
+  raiseFactor?: number;
   requestedAmount: number;
+  stackAdjustedRequest?: number;
   minimumAmount: number;
   maximumAmount: number;
   amount: number;
@@ -59,7 +64,7 @@ export function chooseBotSizing(
   if (context.street === "preflop") {
     if (context.amountToCall > 0) {
       const raiseFactor = 2.5 + aggression * 0.6 + variance * 0.15;
-      return finalize(context, intent, pot, spr, context.amountToCall * raiseFactor, minimum, maximum, icmSizingMultiplier);
+      return finalize(context, intent, pot, spr, context.amountToCall * raiseFactor, minimum, maximum, icmSizingMultiplier, 0, raiseFactor);
     }
     potFraction = 0.44 + aggression * 0.08 + variance * 0.04;
   } else if (intent === "value") {
@@ -74,7 +79,7 @@ export function chooseBotSizing(
   }
 
   const requested = pot * potFraction;
-  return finalize(context, intent, pot, spr, requested, minimum, maximum, icmSizingMultiplier);
+  return finalize(context, intent, pot, spr, requested, minimum, maximum, icmSizingMultiplier, potFraction);
 }
 
 function finalize(
@@ -86,6 +91,8 @@ function finalize(
   minimum: number,
   maximum: number,
   icmSizingMultiplier: number,
+  basePotFraction: number,
+  raiseFactor?: number,
 ): BotSizingDiagnostics {
   const shortStack = spr <= 1.5;
   const roundedRequest = Math.max(minimum, Math.round(requested * icmSizingMultiplier));
@@ -98,7 +105,12 @@ function finalize(
     street: context.street,
     potBeforeAction: context.potBeforeAction,
     stackToPotRatio: Math.round(spr * 100) / 100,
+    basePotFraction,
+    baseRequestedAmount: requested,
+    icmSizingMultiplier,
+    raiseFactor,
     requestedAmount: roundedRequest,
+    stackAdjustedRequest: stackAwareRequest,
     minimumAmount: minimum,
     maximumAmount: maximum,
     amount,

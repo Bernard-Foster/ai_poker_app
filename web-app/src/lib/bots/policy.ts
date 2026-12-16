@@ -6,7 +6,7 @@ import { choosePostflopDecision } from "@/lib/bots/postflop-texture";
 import { chooseBotSizing, type BotSizingDiagnostics } from "@/lib/bots/sizing";
 import type { BotExploitDiagnostics, HeroTendencyState } from "@/lib/bots/exploits";
 import type { BotIcmContext, BotIcmDiagnostics } from "@/lib/bots/icm";
-import { traceStage, type BotDecisionTrace } from "@/lib/bots/trace";
+import { BOT_TRACE_VERSION, traceStage, type BotDecisionTrace } from "@/lib/bots/trace";
 
 export type BotCard = {
   rank: string;
@@ -56,16 +56,34 @@ export function chooseBotDecision(
   if (context.stack <= 0) {
     const forcedAction = canCall ? "call" : canCheck ? "check" : undefined;
     if (forcedAction) {
+      const contextStage = traceStage(0, "raw-context", "Raw engine snapshot", {
+        holeCards: context.holeCards.map((card) => `${card.rank}${card.suit}`),
+        board: context.board.map((card) => `${card.rank}${card.suit}`),
+        seat: context.seat,
+        buttonSeat: context.buttonSeat,
+        activePlayers: context.activePlayers,
+        activeSeats: context.activeSeats,
+        numSeats: context.numSeats,
+        stack: context.stack,
+        potBeforeAction: context.potBeforeAction,
+        amountToCall: context.amountToCall,
+        preflopRaises: context.preflopRaises,
+        legalActions: context.legalActions,
+        minimumBet: context.minimumBet,
+        maximumBet: context.maximumBet,
+      }, {}, {});
+      const bypass = { bypassWeightedPolicy: true, reason: "zero stack forced legal action" };
       return {
         action: forcedAction,
         trace: {
-          traceVersion: 1,
+          traceVersion: BOT_TRACE_VERSION,
           policyId: `${context.template.id}:${context.street}:zero-stack`,
           profileId: context.template.id,
           street: context.street,
           selectedAction: forcedAction,
           stages: [
-            traceStage(1, "context", "Decision context", {
+            contextStage,
+            traceStage(1, "context", "Policy context", {
               holeCards: context.holeCards.map((card) => `${card.rank}${card.suit}`),
               board: context.board.map((card) => `${card.rank}${card.suit}`),
               seat: context.seat,
@@ -84,12 +102,13 @@ export function chooseBotDecision(
               heroTendencies: context.heroTendencies ?? null,
               tournament: context.tournament ?? null,
             }, {}, {}),
-            traceStage(2, "selection", "Zero-stack forced action", {
-              stack: context.stack,
-              legalActions: context.legalActions,
-            }, { bypassWeightedPolicy: true }, {
-              selectedAction: forcedAction,
-            }),
+            traceStage(2, "classification", "Zero-stack classification bypass", {}, bypass, {}),
+            traceStage(3, "base-weights", "Zero-stack base-weight bypass", {}, bypass, {}),
+            traceStage(4, "exploit", "Zero-stack exploit bypass", {}, bypass, {}),
+            traceStage(5, "icm", "Zero-stack ICM bypass", {}, bypass, {}),
+            traceStage(6, "legal-filter", "Zero-stack legal filter", { legalActions: context.legalActions }, { removeIllegalAndZeroWeight: true }, { weights: { [forcedAction]: 1 }, totalWeight: 1 }),
+            traceStage(7, "selection", "Zero-stack forced action", { stack: context.stack, legalActions: context.legalActions }, bypass, { selectedAction: forcedAction, selectedFrequency: 1 }),
+            traceStage(8, "sizing", "No amount for forced action", { action: forcedAction }, { notApplicable: true, reason: "forced non-aggressive action" }, { finalAmount: null }),
           ],
         },
       };
@@ -98,7 +117,16 @@ export function chooseBotDecision(
   const decision = context.street === "preflop"
     ? choosePreflopRangeDecision(context, random)
     : choosePostflopDecision(context, random);
-  if (decision.action !== "bet" && decision.action !== "raise") return decision;
+  if (decision.action !== "bet" && decision.action !== "raise") {
+    if (decision.trace) {
+      decision.trace.stages.push(traceStage(8, "sizing", "No amount for selected action", {
+        action: decision.action,
+      }, { notApplicable: true, reason: "selected action does not require a bet amount" }, {
+        finalAmount: null,
+      }));
+    }
+    return decision;
+  }
   const sizing = chooseBotSizing(
     context,
     decision.range,
@@ -111,7 +139,7 @@ export function chooseBotDecision(
       selectedAmount: sizing.amount,
       stages: [
         ...decision.trace.stages,
-        traceStage(decision.trace.stages.length + 1, "sizing", "Exact amount construction", {
+        traceStage(8, "sizing", "Exact amount construction", {
           action: decision.action,
           intent: sizing.intent,
           potBeforeAction: sizing.potBeforeAction,

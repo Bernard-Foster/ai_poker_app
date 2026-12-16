@@ -1,7 +1,7 @@
 import type { BotCard, BotDecision, BotDecisionContext } from "@/lib/bots/policy";
 import { applyHeroExploit } from "@/lib/bots/exploits";
 import { applyIcmPolicy } from "@/lib/bots/icm";
-import { traceStage, type BotDecisionTrace } from "@/lib/bots/trace";
+import { BOT_TRACE_VERSION, traceStage, type BotDecisionTrace } from "@/lib/bots/trace";
 
 export const PREFLOP_RANGE_VERSION = 1;
 
@@ -51,43 +51,68 @@ export function handClass(cards: BotCard[]) {
   return `${rankChars[high]}${rankChars[low]}${cards[0].suit === cards[1].suit ? "s" : "o"}`;
 }
 
-function handStrength(cards: BotCard[]) {
-  if (cards.length !== 2) return 0;
-  const [first, second] = cards.map((card) => rankValues[card.rank] ?? 2);
+function handStrengthDetails(cards: BotCard[]) {
+  const rankInputs = cards.map((card) => rankValues[card.rank] ?? 2);
+  const first = rankInputs[0] ?? 2;
+  const second = rankInputs[1] ?? 2;
   const high = Math.max(first, second);
   const low = Math.min(first, second);
-  const pair = first === second;
-  const suited = cards[0].suit === cards[1].suit;
+  const pair = cards.length === 2 && first === second;
+  const suited = cards.length === 2 && cards[0].suit === cards[1].suit;
   const gap = high - low;
-  let score = 8 + high * 2.8 + low * 1.4;
-  if (pair) score += 18 + low * 1.2;
-  if (suited) score += 8;
-  if (gap === 1) score += 7;
-  else if (gap === 2) score += 3;
-  else if (gap >= 5) score -= 5;
-  if (low >= 10 && high >= 11) score += 9;
-  return Math.min(100, Math.max(0, score));
+  const base = cards.length === 2 ? 8 + high * 2.8 + low * 1.4 : 0;
+  const pairBonus = pair ? 18 + low * 1.2 : 0;
+  const suitedBonus = suited ? 8 : 0;
+  const gapBonus = gap === 1 ? 7 : gap === 2 ? 3 : gap >= 5 ? -5 : 0;
+  const broadwayBonus = low >= 10 && high >= 11 ? 9 : 0;
+  const unclamped = base + pairBonus + suitedBonus + gapBonus + broadwayBonus;
+  return {
+    rankInputs,
+    high,
+    low,
+    pair,
+    suited,
+    gap,
+    base,
+    pairBonus,
+    suitedBonus,
+    gapBonus,
+    broadwayBonus,
+    unclamped,
+    score: Math.min(100, Math.max(0, unclamped)),
+  };
 }
 
-export function positionGroup(context: Pick<
+function handStrength(cards: BotCard[]) {
+  return handStrengthDetails(cards).score;
+}
+
+function positionDetails(context: Pick<
   BotDecisionContext,
   "seat" | "buttonSeat" | "activePlayers" | "activeSeats" | "numSeats"
->): BotPositionGroup {
-  if (context.activePlayers <= 2) {
-    return context.seat === context.buttonSeat ? "heads-up-button" : "big-blind";
-  }
+>) {
   const clockwise = [...new Set(context.activeSeats ?? [])]
     .sort((left, right) =>
       ((left - context.buttonSeat + context.numSeats) % context.numSeats) -
       ((right - context.buttonSeat + context.numSeats) % context.numSeats),
     );
   const index = clockwise.indexOf(context.seat);
-  if (index === 0) return "button";
-  if (index === 1) return "small-blind";
-  if (index === 2) return "big-blind";
-  if (index === clockwise.length - 1) return "cutoff";
-  const middlePoint = Math.ceil((clockwise.length - 3) / 2);
-  return index < 3 + middlePoint ? "early" : "middle";
+  const middlePoint = Math.max(0, Math.ceil((clockwise.length - 3) / 2));
+  let position: BotPositionGroup;
+  if (context.activePlayers <= 2) position = context.seat === context.buttonSeat ? "heads-up-button" : "big-blind";
+  else if (index === 0) position = "button";
+  else if (index === 1) position = "small-blind";
+  else if (index === 2) position = "big-blind";
+  else if (index === clockwise.length - 1) position = "cutoff";
+  else position = index < 3 + middlePoint ? "early" : "middle";
+  return { position, clockwise, index, middlePoint };
+}
+
+export function positionGroup(context: Pick<
+  BotDecisionContext,
+  "seat" | "buttonSeat" | "activePlayers" | "activeSeats" | "numSeats"
+>): BotPositionGroup {
+  return positionDetails(context).position;
 }
 
 function situation(context: BotDecisionContext): PreflopSituation {
@@ -145,9 +170,11 @@ export function choosePreflopRangeDecision(
   random: () => number,
 ): BotDecision {
   const profile = context.template.variables;
-  const position = positionGroup(context);
+  const positionState = positionDetails(context);
+  const position = positionState.position;
   const currentSituation = situation(context);
-  const strength = handStrength(context.holeCards);
+  const strengthState = handStrengthDetails(context.holeCards);
+  const strength = strengthState.score;
   const openThreshold = Math.max(
     28,
     Math.min(86, openingThreshold[position] - profileOpenModifier(profile.openFrequency)),
@@ -199,13 +226,29 @@ export function choosePreflopRangeDecision(
     normalizedWeights[action] = selected.total > 0 ? weight / selected.total : 0;
   });
   const trace: BotDecisionTrace = {
-    traceVersion: 1,
+    traceVersion: BOT_TRACE_VERSION,
     policyId: `${context.template.id}:preflop:${position}:${currentSituation}`,
     profileId: context.template.id,
     street: "preflop",
     selectedAction: selected.action,
     stages: [
-      traceStage(1, "context", "Decision context", {
+      traceStage(0, "raw-context", "Raw engine snapshot", {
+        holeCards: context.holeCards.map((card) => `${card.rank}${card.suit}`),
+        board: context.board.map((card) => `${card.rank}${card.suit}`),
+        seat: context.seat,
+        buttonSeat: context.buttonSeat,
+        activePlayers: context.activePlayers,
+        activeSeats: context.activeSeats,
+        numSeats: context.numSeats,
+        stack: context.stack,
+        potBeforeAction: context.potBeforeAction,
+        amountToCall: context.amountToCall,
+        preflopRaises: context.preflopRaises,
+        legalActions: context.legalActions,
+        minimumBet: context.minimumBet,
+        maximumBet: context.maximumBet,
+      }, {}, {}),
+      traceStage(1, "context", "Policy context", {
         holeCards: context.holeCards.map((card) => `${card.rank}${card.suit}`),
         board: context.board.map((card) => `${card.rank}${card.suit}`),
         seat: context.seat,
@@ -225,15 +268,41 @@ export function choosePreflopRangeDecision(
         tournament: context.tournament ?? null,
       }, {}, {}),
       traceStage(2, "classification", "Range classification", {
-        handClass: handClass(context.holeCards),
-        handStrength: strength,
-        position,
-        situation: currentSituation,
+        holeCards: context.holeCards.map((card) => `${card.rank}${card.suit}`),
+        seat: context.seat,
+        buttonSeat: context.buttonSeat,
+        activePlayers: context.activePlayers,
+        activeSeats: context.activeSeats,
+        numSeats: context.numSeats,
+        amountToCall: context.amountToCall,
+        preflopRaises: context.preflopRaises,
       }, {
+        handClassRules: "pair when ranks equal; suited suffix when suits match",
+        rankInputs: strengthState.rankInputs,
+        highRank: strengthState.high,
+        lowRank: strengthState.low,
+        pair: strengthState.pair,
+        suited: strengthState.suited,
+        gap: strengthState.gap,
+        strengthBase: strengthState.base,
+        pairBonus: strengthState.pairBonus,
+        suitedBonus: strengthState.suitedBonus,
+        gapBonus: strengthState.gapBonus,
+        broadwayBonus: strengthState.broadwayBonus,
+        strengthFormula: `${strengthState.base} + ${strengthState.pairBonus} + ${strengthState.suitedBonus} + ${strengthState.gapBonus} + ${strengthState.broadwayBonus}`,
+        unclampedStrength: strengthState.unclamped,
+        clockwiseSeats: positionState.clockwise,
+        positionIndex: positionState.index,
+        middlePoint: positionState.middlePoint,
+        situationRules: ["preflopRaises >= 2 and amountToCall > 0 => facing-3bet", "amountToCall > 0 => facing-open", "otherwise => unopened"],
         openingThreshold: openThreshold,
         facingThreshold: defendThreshold,
         strong,
       }, {
+        handClass: handClass(context.holeCards),
+        handStrength: strength,
+        position,
+        situation: currentSituation,
         selectedRangeBranch: currentSituation,
       }),
       traceStage(3, "base-weights", "Profile base weights", {

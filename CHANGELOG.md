@@ -12,7 +12,7 @@ RiverLab follows [Semantic Versioning](https://semver.org/) and [Keep a Changelo
 - `RL-2.2.0-004`: Pot-, SPR-, profile-, intent-, street-, and stack-aware bot sizing with legal bounds, short-stack all-ins, and persisted diagnostics.
 - `RL-2.2.0-005`: Session-scoped, sample-gated exploit tendencies for Hero fold/call behavior, with positional c-bet evidence and separate persisted bot diagnostics.
 - `RL-2.2.0-006`: Bounded ICM-aware personality and diagnostics-derived interactive bot-logic replay.
-- `RL-2.2.0-007`: Exact persisted bot decision traces with raw cards, full context, base and transformed weights, random selection, legality filtering, sizing arithmetic, and trace-first replay.
+- `RL-2.2.0-007`: Trace-v2 persisted bot decision lifecycle with stages 0–10: raw snapshot, full derivation, base/transformed weights, legal selection, sizing, engine execution, and completed-hand outcome.
 - `RL-2.1.0-001`: Street-agnostic Hold'em solver roots for preflop, flop, turn, and river using blocker-safe external runout sampling and street transitions.
 - `RL-2.1.0-002`: Convergence checkpoints, policy drift, EV drift, sampled best-response gap, and explicit preliminary/converged quality status.
 - `RL-2.1.0-003`: DecisionSnapshot schema v2 with exact action history, blinds, antes, Hero position, remaining stacks, total investment, current-street contributions, and captured legal state.

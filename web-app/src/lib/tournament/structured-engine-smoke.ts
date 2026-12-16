@@ -3,6 +3,7 @@ import { tournamentHistoryToText } from "@/lib/tournament/history";
 import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
 import { historyToReviewTemplates } from "@/lib/tournament/history-review";
 import { tournamentProgress } from "@/lib/tournament/progress";
+import { assertCompleteTrace, COMPLETE_TRACE_KINDS } from "@/lib/bots/trace";
 import { tournamentSnapshotToSolverRequest } from "@/lib/tournament/solver-request";
 import {
   distributePotAwards,
@@ -108,9 +109,13 @@ assert(rangedBotAction.botRange.handClass.length >= 2);
 assert(rangedBotAction.botRange.position);
 assert(rangedBotAction.botRange.situation);
 assert(rangedBotAction.botTrace);
-assert.equal(rangedBotAction.botTrace.traceVersion, 1);
-assert(rangedBotAction.botTrace.stages.some((stage) => stage.kind === "context"));
-assert(rangedBotAction.botTrace.stages.some((stage) => stage.kind === "selection"));
+assert.equal(rangedBotAction.botTrace.traceVersion, 2);
+assert.deepEqual(rangedBotAction.botTrace.stages.map((stage) => stage.kind), COMPLETE_TRACE_KINDS);
+assert(assertCompleteTrace(rangedBotAction.botTrace));
+assert(Array.isArray(rangedBotAction.botTrace.stages[2].inputs.holeCards));
+assert(rangedBotAction.botTrace.stages[2].inputs.holeCards.length === 2);
+assert(rangedBotAction.botTrace.stages[9].outputs.executedAction === rangedBotAction.type);
+assert(rangedBotAction.botTrace.stages[10].outputs.totalPot !== undefined);
 rangedBotAction.botSizing = {
   sizingVersion: 1,
   policyId: "calling-station:preflop:value:standard",

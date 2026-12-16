@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { replayBotDecision } from "@/lib/tournament/bot-replay";
 import type { TournamentHistoryAction } from "@/lib/tournament/history";
+import { COMPLETE_TRACE_KINDS, type BotDecisionTraceStage, type BotTraceValue } from "@/lib/bots/trace";
 
 const action: TournamentHistoryAction = {
   sequence: 7,
@@ -96,43 +97,39 @@ assert(visible.includes("Tournament pressure"));
 const exactReplay = replayBotDecision({
   ...action,
   botTrace: {
-    traceVersion: 1,
+    traceVersion: 2,
     policyId: "nit-1:flop:postflop",
     profileId: "nit-1",
     street: "flop",
     selectedAction: "bet",
     selectedAmount: 450,
-    stages: [
-      {
-        sequence: 1,
-        kind: "context",
-        label: "Decision context",
-        inputs: { holeCards: ["As", "Kh"], board: ["Ac", "8d", "3s"], potBeforeAction: 1000 },
-        operations: {},
-        outputs: {},
-      },
-      {
-        sequence: 2,
-        kind: "selection",
-        label: "Weighted action selection",
-        inputs: { randomUnit: 0.42, normalizedWeights: { bet: 0.7, check: 0.3 } },
-        operations: { roll: 42, totalWeight: 100 },
-        outputs: { selectedAction: "bet" },
-      },
-      {
-        sequence: 3,
-        kind: "sizing",
-        label: "Exact amount construction",
-        inputs: { baseRequestedAmount: 450, icmSizingMultiplier: 0.93 },
-        operations: { formula: "450 * 0.93 = 419" },
-        outputs: { finalAmount: 450 },
-      },
-    ],
+    stages: COMPLETE_TRACE_KINDS.map((kind, sequence) => ({
+      sequence,
+      kind,
+      label: kind.replaceAll("-", " "),
+      inputs: (sequence === 0
+        ? { holeCards: ["As", "Kh"], board: ["Ac", "8d", "3s"], potBeforeAction: 1000 }
+        : sequence === 7
+          ? { randomUnit: 0.42, normalizedWeights: { bet: 0.7, check: 0.3 } }
+          : sequence === 8
+            ? { baseRequestedAmount: 450, icmSizingMultiplier: 0.93 }
+            : {}) as Record<string, BotTraceValue>,
+      operations: (sequence === 7
+        ? { roll: 42, totalWeight: 100 }
+        : sequence === 8
+          ? { formula: "450 * 0.93 = 419" }
+          : {}) as Record<string, BotTraceValue>,
+      outputs: (sequence === 7
+        ? { selectedAction: "bet" }
+        : sequence === 8
+          ? { finalAmount: 450 }
+          : {}) as Record<string, BotTraceValue>,
+    } satisfies BotDecisionTraceStage)),
   },
 });
 assert(exactReplay);
 assert.equal(exactReplay.source, "exact-trace");
-assert.equal(exactReplay.steps.length, 3);
+assert.equal(exactReplay.steps.length, 11);
 const exactVisible = JSON.stringify(exactReplay);
 assert(exactVisible.includes("As"));
 assert(exactVisible.includes("Kh"));

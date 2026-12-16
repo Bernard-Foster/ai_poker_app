@@ -41,8 +41,9 @@ const context: BotDecisionContext = {
 const preflop = chooseBotDecision(context, () => 0.25);
 assert.equal(preflop.action, "raise");
 assert(preflop.trace);
-assert.equal(preflop.trace.traceVersion, 1);
+assert.equal(preflop.trace.traceVersion, 2);
 assert.deepEqual(preflop.trace.stages.map((stage) => stage.kind), [
+  "raw-context",
   "context",
   "classification",
   "base-weights",
@@ -53,9 +54,16 @@ assert.deepEqual(preflop.trace.stages.map((stage) => stage.kind), [
   "sizing",
 ]);
 assert.deepEqual(preflop.trace.stages[0].inputs.holeCards, ["As", "Ks"]);
-assert.equal(preflop.trace.stages[6].inputs.randomUnit, 0.25);
-assert.equal(preflop.trace.stages[6].outputs.selectedAction, "raise");
-assert.equal(preflop.trace.stages[7].outputs.finalAmount, preflop.amount);
+const classification = preflop.trace.stages.find((stage) => stage.kind === "classification");
+assert.deepEqual(classification?.inputs.holeCards, ["As", "Ks"]);
+assert.deepEqual(classification?.operations.rankInputs, [14, 13]);
+assert.equal(classification?.operations.strengthFormula, "65.39999999999999 + 0 + 8 + 7 + 9");
+assert.equal(classification?.outputs.handClass, "AKs");
+assert.equal(classification?.outputs.position, "button");
+assert.equal(classification?.outputs.situation, "unopened");
+assert.equal(preflop.trace.stages[7].inputs.randomUnit, 0.25);
+assert.equal(preflop.trace.stages[7].outputs.selectedAction, "raise");
+assert.equal(preflop.trace.stages[8].outputs.finalAmount, preflop.amount);
 assert.equal(preflop.trace.selectedAmount, preflop.amount);
 
 const postflop = chooseBotDecision({
@@ -70,9 +78,11 @@ const postflop = chooseBotDecision({
 assert(postflop.trace);
 assert.deepEqual(postflop.trace.stages[0].inputs.holeCards, ["As", "Ks"]);
 assert.deepEqual(postflop.trace.stages[0].inputs.board, ["Ac", "8d", "3s"]);
-const classification = postflop.trace.stages.find((stage) => stage.kind === "classification");
-assert(classification?.operations.strengthFormula);
-assert.equal(classification?.outputs.exploitStrong, true);
+const postflopClassification = postflop.trace.stages.find((stage) => stage.kind === "classification");
+assert.deepEqual(postflopClassification?.operations.boardRanks, [14, 8, 3]);
+assert.deepEqual(postflopClassification?.operations.strengthRankInputs, [14, 13, 14, 8, 3]);
+assert(postflopClassification?.operations.strengthFormula);
+assert.equal(postflopClassification?.outputs.exploitStrong, true);
 
 const forced = chooseBotDecision({
   ...context,
@@ -81,7 +91,10 @@ const forced = chooseBotDecision({
   amountToCall: 100,
 }, () => 0.5);
 assert.equal(forced.action, "call");
-assert.equal(forced.trace?.stages.at(-1)?.operations.bypassWeightedPolicy, true);
+assert.deepEqual(forced.trace?.stages.map((stage) => stage.kind), [
+  "raw-context", "context", "classification", "base-weights", "exploit", "icm", "legal-filter", "selection", "sizing",
+]);
+assert.equal(forced.trace?.stages[7].operations.bypassWeightedPolicy, true);
 assert.deepEqual(forced.trace?.stages[0].inputs.holeCards, ["As", "Ks"]);
 
 console.log("bot decision trace smoke passed");

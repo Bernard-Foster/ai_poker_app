@@ -1,4 +1,5 @@
 import type { TournamentHistoryAction } from "@/lib/tournament/history";
+import { isCompleteTrace } from "@/lib/bots/trace";
 
 export type BotReplayStep = {
   id: string;
@@ -44,8 +45,9 @@ export function replayBotDecision(action: TournamentHistoryAction): BotDecisionR
     return null;
   }
   const profileId = action.botTrace?.profileId ?? action.botRange?.profileId ?? action.botPostflop?.profileId ?? action.botSizing?.profileId ?? action.botExploit?.profileId ?? action.botIcm?.profileId ?? "bot";
-  if (action.botTrace) {
-    const steps = action.botTrace.stages
+  const trace = action.botTrace;
+  if (trace && trace.traceVersion >= 2 && isCompleteTrace(trace)) {
+    const steps = trace.stages
       .sort((left, right) => left.sequence - right.sequence)
       .map((stage) => ({
         id: `${stage.kind}-${stage.sequence}`,
@@ -62,10 +64,10 @@ export function replayBotDecision(action: TournamentHistoryAction): BotDecisionR
       player: action.player,
       profileId,
       street: action.street,
-      action: action.botTrace.selectedAction,
-      amount: action.botTrace.selectedAmount ?? action.amount,
+      action: trace.selectedAction,
+      amount: trace.selectedAmount ?? action.amount,
       steps,
-      defensiveRead: `This is the exact persisted runtime trace for policy ${action.botTrace.policyId}. No separate interpretation was used.`,
+      defensiveRead: `This is the exact persisted runtime trace for policy ${trace.policyId}. No separate interpretation was used.`,
       source: "exact-trace",
     };
   }

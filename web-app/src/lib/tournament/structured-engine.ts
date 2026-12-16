@@ -27,6 +27,7 @@ import {
   type DecisionAssessment,
   type DecisionSnapshot,
 } from "@/lib/tournament/grader";
+import { appendTraceStage, assertCompleteTrace, traceStage } from "@/lib/bots/trace";
 import type {
   PublicCard,
   TournamentAction,
@@ -579,7 +580,74 @@ export class StructuredTournamentEngine {
     }, this.random);
     const potBefore = this.livePot(state);
     const stackBefore = seatState?.stack ?? 0;
+    if (decision.trace) {
+      const seats = table.seats() as Array<{
+        stack: number;
+        totalChips: number;
+        betSize: number;
+      } | null>;
+      appendTraceStage(decision.trace, traceStage(0, "raw-context", "Raw engine snapshot", {
+        handNumber: this.handNumber,
+        tableId: state.id,
+        level: this.level,
+        blinds: {
+          smallBlind: this.currentLevel().smallBlind,
+          bigBlind: this.currentLevel().bigBlind,
+          ante: this.currentLevel().ante,
+        },
+        street,
+        holeCards: holeCards.map(cardToPublic),
+        board: board.map(cardToPublic),
+        buttonSeat: table.button(),
+        playerToAct: table.playerToAct(),
+        activePlayers: table.numActivePlayers(),
+        seats: seats.flatMap((player, playerSeat) => player ? [{
+          seat: playerSeat,
+          name: state.names[playerSeat],
+          isHero: playerSeat === this.heroSeat,
+          templateId: state.templates[playerSeat]?.id ?? null,
+          stack: player.stack,
+          totalChips: player.totalChips,
+          streetContribution: player.betSize,
+          folded: state.foldedSeats.has(playerSeat),
+        }] : []),
+        pots: table.pots(),
+        currentBets,
+        potBefore,
+        legalActions: legal.actions,
+        legalChipRange: legal.chipRange ? {
+          min: legal.chipRange.min,
+          max: legal.chipRange.max,
+        } : null,
+      }, {}, {}));
+    }
     table.actionTaken(decision.action, decision.amount);
+    const executedAmount = decision.amount ?? (decision.action === "call"
+      ? Math.min(stackBefore, legal.chipRange?.min ?? 0)
+      : null);
+    const stackAfter = table.seats()[seat]?.stack ?? 0;
+    const potAfter = this.livePot(state);
+    if (decision.trace) {
+      appendTraceStage(decision.trace, traceStage(9, "execution", "Engine execution", {
+        requestedAction: decision.action,
+        requestedAmount: decision.amount ?? null,
+        legalActions: legal.actions,
+        minimumAmount: legal.chipRange?.min ?? null,
+        maximumAmount: legal.chipRange?.max ?? null,
+        potBefore,
+        stackBefore,
+      }, {
+        engineCall: `${decision.action}${decision.amount === undefined ? "" : `(${decision.amount})`}`,
+        foldedSetUpdated: decision.action === "fold",
+      }, {
+        executedAction: decision.action,
+        executedAmount,
+        stackAfter,
+        stackDelta: stackBefore - stackAfter,
+        potAfter,
+        potDelta: potAfter - potBefore,
+      }));
+    }
     if (decision.action === "fold") state.foldedSeats.add(seat);
     this.recordAction(state, {
       sequence: 0,
@@ -587,12 +655,10 @@ export class StructuredTournamentEngine {
       type: decision.action,
       seat,
       player: state.names[seat],
-      amount: decision.amount ?? (decision.action === "call"
-        ? Math.min(stackBefore, legal.chipRange?.min ?? 0)
-        : undefined),
+      amount: executedAmount ?? undefined,
       potBefore,
       stackBefore,
-      stackAfter: table.seats()[seat]?.stack,
+      stackAfter,
       botRange: decision.range,
       botPostflop: decision.postflop,
       botSizing: decision.sizing,
@@ -759,6 +825,48 @@ export class StructuredTournamentEngine {
     if (history) this.appendHistoryAction(history, action);
   }
 
+  private appendBotOutcomeTraces(
+    history: TournamentHandHistory,
+    state: LiveTable,
+    reason: "showdown" | "folded",
+  ) {
+    history.actions.forEach((action) => {
+      if (!action.botTrace || action.seat === undefined) return;
+      const nextResponse = history.actions.find((candidate) =>
+        candidate.sequence > action.sequence &&
+        candidate.type !== "deal" &&
+        candidate.type !== "post" &&
+        candidate.type !== "showdown",
+      );
+      const player = history.players.find((candidate) => candidate.seat === action.seat);
+      const winner = history.winners.find((candidate) => candidate.seat === action.seat);
+      const startingStack = player?.startingStack ?? action.stackBefore ?? 0;
+      const endingStack = player?.endingStack ?? state.table.seats()[action.seat]?.totalChips ?? 0;
+      appendTraceStage(action.botTrace, traceStage(10, "outcome", "Completed hand outcome", {
+        decisionStreet: action.street,
+        decisionAction: action.type,
+        decisionAmount: action.amount ?? null,
+        startingStack,
+        nextResponsePlayer: nextResponse?.player ?? null,
+        nextResponseStreet: nextResponse?.street ?? null,
+        nextResponseAction: nextResponse?.type ?? null,
+        nextResponseAmount: nextResponse?.amount ?? null,
+      }, {
+        completionReason: reason,
+        playerFolded: state.foldedSeats.has(action.seat),
+        finalBoard: history.finalBoard.map((card) => `${card.rank}${card.suit}`),
+      }, {
+        endingStack,
+        netChipChange: endingStack - startingStack,
+        wonHand: winner !== undefined,
+        amountWon: winner?.amountWon ?? 0,
+        totalPot: history.totalPot ?? 0,
+        winnerSeats: history.winners.map((candidate) => candidate.seat),
+      }));
+      assertCompleteTrace(action.botTrace);
+    });
+  }
+
   private recordBoardDeal(state: LiveTable) {
     const history = this.activeHistories.get(state.id);
     if (!history) return;
@@ -825,6 +933,7 @@ export class StructuredTournamentEngine {
       (total, winner) => total + winner.amountWon,
       0,
     );
+    this.appendBotOutcomeTraces(history, state, showdownWinnerSeats.length > 0 ? "showdown" : "folded");
     if (showdownWinnerSeats.length > 0) {
       this.appendHistoryAction(history, {
         sequence: 0,
@@ -881,6 +990,11 @@ export class StructuredTournamentEngine {
       amountWon: 0,
     }];
     history.totalPot = 0;
+    history.players = history.players.map((player) => ({
+      ...player,
+      endingStack: state.table.seats()[player.seat]?.totalChips ?? 0,
+    }));
+    this.appendBotOutcomeTraces(history, state, "folded");
     this.completedHistories.push(history);
     this.activeHistories.delete(state.id);
     this.lastHandResult = {

@@ -1,7 +1,7 @@
 import type { BotCard, BotDecision, BotDecisionContext } from "@/lib/bots/policy";
 import { applyHeroExploit } from "@/lib/bots/exploits";
 import { applyIcmPolicy } from "@/lib/bots/icm";
-import { traceStage, type BotDecisionTrace } from "@/lib/bots/trace";
+import { BOT_TRACE_VERSION, traceStage, type BotDecisionTrace } from "@/lib/bots/trace";
 
 export const POSTFLOP_POLICY_VERSION = 1;
 
@@ -47,7 +47,7 @@ function clamp(value: number, min = 0, max = 100) {
   return Math.min(max, Math.max(min, value));
 }
 
-function currentHandStrength(holeCards: BotCard[], board: BotCard[]) {
+function currentHandStrengthDetails(holeCards: BotCard[], board: BotCard[]) {
   const cards = [...holeCards, ...board];
   const ranks = cards.map((card) => rankValues[card.rank] ?? 2);
   const suits = cards.map((card) => card.suit);
@@ -56,18 +56,32 @@ function currentHandStrength(holeCards: BotCard[], board: BotCard[]) {
   ranks.forEach((rank) => rankCounts.set(rank, (rankCounts.get(rank) ?? 0) + 1));
   suits.forEach((suit) => suitCounts.set(suit, (suitCounts.get(suit) ?? 0) + 1));
   const counts = [...rankCounts.values()].sort((left, right) => right - left);
-  const maxSuit = Math.max(...suitCounts.values());
-  const high = Math.max(...ranks);
-  const boardHigh = Math.max(...board.map((card) => rankValues[card.rank] ?? 2));
-  let score = 8 + high * 1.9;
-  if (counts[0] >= 4) score += 55;
-  else if (counts[0] >= 3) score += 44;
-  else if (counts[0] >= 2 && counts[1] >= 2) score += 34;
-  else if (counts[0] >= 2) score += 18;
-  if (maxSuit >= 4) score += 18;
-  if (holeCards.some((card) => (rankValues[card.rank] ?? 2) === boardHigh)) score += 7;
-  if (Math.max(...holeCards.map((card) => rankValues[card.rank] ?? 2)) > boardHigh) score += 4;
-  return clamp(score);
+  const maxSuit = Math.max(0, ...suitCounts.values());
+  const high = Math.max(0, ...ranks);
+  const boardHigh = Math.max(0, ...board.map((card) => rankValues[card.rank] ?? 2));
+  const base = 8 + high * 1.9;
+  const rankBonus = counts[0] >= 4 ? 55 : counts[0] >= 3 ? 44 : counts[0] >= 2 && counts[1] >= 2 ? 34 : counts[0] >= 2 ? 18 : 0;
+  const flushBonus = maxSuit >= 4 ? 18 : 0;
+  const boardPairBonus = holeCards.some((card) => (rankValues[card.rank] ?? 2) === boardHigh) ? 7 : 0;
+  const overcardBonus = Math.max(0, ...holeCards.map((card) => rankValues[card.rank] ?? 2)) > boardHigh ? 4 : 0;
+  const unclamped = base + rankBonus + flushBonus + boardPairBonus + overcardBonus;
+  return {
+    cards: cards.map((card) => `${card.rank}${card.suit}`),
+    ranks,
+    rankCounts: Object.fromEntries(rankCounts),
+    suitCounts: Object.fromEntries(suitCounts),
+    counts,
+    maxSuit,
+    high,
+    boardHigh,
+    base,
+    rankBonus,
+    flushBonus,
+    boardPairBonus,
+    overcardBonus,
+    unclamped,
+    score: clamp(unclamped),
+  };
 }
 
 function classifyMadeHand(holeCards: BotCard[], board: BotCard[], strength: number): MadeClass {
@@ -122,7 +136,8 @@ export function classifyPostflopTexture(holeCards: BotCard[], board: BotCard[]) 
         : board.length >= 3 && holeCards.some((card) => (suitCounts.get(card.suit) ?? 0) === 2)
           ? "backdoor"
           : "none";
-  const strength = currentHandStrength(holeCards, board);
+  const strengthDetails = currentHandStrengthDetails(holeCards, board);
+  const strength = strengthDetails.score;
   return {
     boardTexture,
     paired,
@@ -131,6 +146,19 @@ export function classifyPostflopTexture(holeCards: BotCard[], board: BotCard[]) 
     draw,
     madeClass: classifyMadeHand(holeCards, board, strength),
     strength,
+    details: {
+      boardRanks,
+      uniqueBoardRanks,
+      boardSuitCounts: Object.fromEntries(suitCounts),
+      connectedPairs,
+      allCards: allCards.map((card) => `${card.rank}${card.suit}`),
+      allSuitCounts: Object.fromEntries(allSuitCounts),
+      uniqueAllRanks,
+      flushDraw,
+      straightDraw,
+      backdoorCondition: board.length >= 3 && holeCards.some((card) => (suitCounts.get(card.suit) ?? 0) === 2),
+      strength: strengthDetails,
+    },
   };
 }
 
@@ -233,13 +261,28 @@ export function choosePostflopDecision(
   });
   const legalWeights = Object.fromEntries(selected.weights);
   const trace: BotDecisionTrace = {
-    traceVersion: 1,
+    traceVersion: BOT_TRACE_VERSION,
     policyId: `${context.template.id}:${context.street}:postflop`,
     profileId: context.template.id,
     street: context.street,
     selectedAction: selected.action,
     stages: [
-      traceStage(1, "context", "Decision context", {
+      traceStage(0, "raw-context", "Raw engine snapshot", {
+        holeCards: context.holeCards.map((card) => `${card.rank}${card.suit}`),
+        board: context.board.map((card) => `${card.rank}${card.suit}`),
+        seat: context.seat,
+        buttonSeat: context.buttonSeat,
+        activePlayers: context.activePlayers,
+        activeSeats: context.activeSeats,
+        numSeats: context.numSeats,
+        stack: context.stack,
+        potBeforeAction: context.potBeforeAction,
+        amountToCall: context.amountToCall,
+        legalActions: context.legalActions,
+        minimumBet: context.minimumBet,
+        maximumBet: context.maximumBet,
+      }, {}, {}),
+      traceStage(1, "context", "Policy context", {
         holeCards: context.holeCards.map((card) => `${card.rank}${card.suit}`),
         board: context.board.map((card) => `${card.rank}${card.suit}`),
         seat: context.seat,
@@ -258,6 +301,42 @@ export function choosePostflopDecision(
         tournament: context.tournament ?? null,
       }, {}, {}),
       traceStage(2, "classification", "Postflop classification and strength", {
+        holeCards: context.holeCards.map((card) => `${card.rank}${card.suit}`),
+        board: context.board.map((card) => `${card.rank}${card.suit}`),
+      }, {
+        boardRanks: texture.details.boardRanks,
+        uniqueBoardRanks: texture.details.uniqueBoardRanks,
+        boardSuitCounts: texture.details.boardSuitCounts,
+        connectedPairs: texture.details.connectedPairs,
+        pairedFormula: "uniqueBoardRanks.length < boardRanks.length",
+        monotoneFormula: "max(board suit count) >= 3",
+        textureFormula: "wet if monotone or connectedPairs >= 3; connected if straightPressure or paired; otherwise dry",
+        allCards: texture.details.allCards,
+        allSuitCounts: texture.details.allSuitCounts,
+        uniqueAllRanks: texture.details.uniqueAllRanks,
+        flushDraw: texture.details.flushDraw,
+        straightDraw: texture.details.straightDraw,
+        backdoorCondition: texture.details.backdoorCondition,
+        strengthRankInputs: texture.details.strength.ranks,
+        strengthRankCounts: texture.details.strength.rankCounts,
+        strengthSuitCounts: texture.details.strength.suitCounts,
+        strengthBase: texture.details.strength.base,
+        rankBonus: texture.details.strength.rankBonus,
+        flushBonus: texture.details.strength.flushBonus,
+        boardPairBonus: texture.details.strength.boardPairBonus,
+        overcardBonus: texture.details.strength.overcardBonus,
+        strengthFormula: `${texture.details.strength.base} + ${texture.details.strength.rankBonus} + ${texture.details.strength.flushBonus} + ${texture.details.strength.boardPairBonus} + ${texture.details.strength.overcardBonus}`,
+        unclampedStrength: texture.details.strength.unclamped,
+        drawStrength,
+        texturePenalty,
+        aggressionComponent: variables.aggression / 12,
+        adjustedStrengthFormula: `${texture.strength} + ${drawStrength} + ${variables.aggression / 12} - ${texturePenalty}`,
+        potOddsFormula: `${context.amountToCall} / (${context.potBeforeAction} + ${context.amountToCall}) * 100`,
+        potOddsPercent: potOdds,
+        continuationThreshold,
+        raiseThreshold,
+        betThreshold,
+      }, {
         boardTexture: texture.boardTexture,
         paired: texture.paired,
         monotone: texture.monotone,
@@ -265,16 +344,6 @@ export function choosePostflopDecision(
         draw: texture.draw,
         madeClass: texture.madeClass,
         rawHandStrength: texture.strength,
-      }, {
-        drawStrength,
-        texturePenalty,
-        aggressionComponent: variables.aggression / 12,
-        strengthFormula: `${texture.strength} + ${drawStrength} + ${variables.aggression / 12} - ${texturePenalty}`,
-        potOddsPercent: potOdds,
-        continuationThreshold,
-        raiseThreshold,
-        betThreshold,
-      }, {
         strengthScore,
         facingBet,
         exploitStrong,

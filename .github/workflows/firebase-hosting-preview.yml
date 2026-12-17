@@ -1,0 +1,40 @@
+name: Firebase Hosting preview
+
+on:
+  pull_request:
+    paths:
+      - "web-app/**"
+      - "firebase.json"
+      - ".github/workflows/firebase-hosting-preview.yml"
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+
+jobs:
+  preview:
+    # Fork PRs cannot access the deploy secret.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_CLI_EXPERIMENTS: webframeworks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web-app/package-lock.json
+      - name: Install web-app dependencies
+        run: npm ci
+        working-directory: web-app
+      - name: Use public Firebase web config
+        run: cp .env.example .env.production
+        working-directory: web-app
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: poker-app-7584b
+          expires: 14d

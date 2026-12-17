@@ -61,9 +61,11 @@ import { historyToReviewTemplates } from "@/lib/tournament/history-review";
 import { replayBotActions } from "@/lib/tournament/bot-replay";
 import { recommendBotDrill } from "@/lib/tournament/bot-drills";
 import {
+  cachedTournamentHistory,
   loadTournamentHistory,
   saveTournamentHistory,
   subscribeTournamentHistory,
+  tournamentHistoryStorageStatus,
   tournamentProgress,
 } from "@/lib/tournament/progress";
 import type {
@@ -78,6 +80,12 @@ type NavItem = {
   label: string;
   icon: typeof BookOpen;
 };
+
+function formatStorageBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 async function tournamentResponseBody(response: Response) {
   const text = await response.text();
@@ -151,7 +159,7 @@ export function PokerDashboard() {
       hands: converted.templates.length,
       errors: errors.length,
     });
-    saveTournamentHistory(parsed.hands, user?.uid);
+    await saveTournamentHistory(parsed.hands, user?.uid);
     setImportedReviews(converted.templates);
     setReviewIndex(0);
     setAnswer(null);
@@ -854,11 +862,21 @@ function ReviewWorkspace({
 
 function ProgressView({ ownerId }: { ownerId?: string }) {
   const [history, setHistory] = useState<TournamentHandHistory[]>(() =>
-    loadTournamentHistory(ownerId),
+    cachedTournamentHistory(ownerId),
   );
-  useEffect(() => subscribeTournamentHistory(() => {
-    setHistory(loadTournamentHistory(ownerId));
-  }, ownerId), [ownerId]);
+  const [storageStatus, setStorageStatus] = useState(() => tournamentHistoryStorageStatus(ownerId));
+  useEffect(() => {
+    const refresh = () => {
+      setHistory(cachedTournamentHistory(ownerId));
+      setStorageStatus(tournamentHistoryStorageStatus(ownerId));
+      void loadTournamentHistory(ownerId).then((hands) => {
+        setHistory(hands);
+        setStorageStatus(tournamentHistoryStorageStatus(ownerId));
+      });
+    };
+    refresh();
+    return subscribeTournamentHistory(refresh, ownerId);
+  }, [ownerId]);
   const stats = tournamentProgress(history);
   const botDrill = recommendBotDrill(stats.botAnalytics);
   const maxDayHands = Math.max(1, ...stats.days.map((day) => day.hands));
@@ -877,9 +895,11 @@ function ProgressView({ ownerId }: { ownerId?: string }) {
           <h2>Progress</h2>
           <p>Tracked locally from completed RiverLab tournament hands.</p>
         </div>
-        <span className="streak-chip"><Activity size={15} /> {stats.days.length} active days</span>
+        <span className="streak-chip"><Activity size={15} /> {storageStatus.handCount}/{storageStatus.handLimit} hands · {formatStorageBytes(storageStatus.bytesUsed)}</span>
       </div>
 
+      {storageStatus.lastError && <div className="field-error">History storage error: {storageStatus.lastError}</div>}
+      {storageStatus.evictedHands > 0 && <div className="storage-notice">Oldest {storageStatus.evictedHands} hand{storageStatus.evictedHands === 1 ? "" : "s"} evicted by the 500-hand or 100 MB retention limit.</div>}
       {stats.hands === 0 ? (
         <section className="progress-empty">
           <BarChart3 size={30} />
@@ -1409,7 +1429,7 @@ function TournamentView() {
         const histories = Array.isArray(body.history)
           ? body.history as TournamentHandHistory[] : [];
         setHandHistory(histories);
-        saveTournamentHistory(histories, user?.uid);
+        void saveTournamentHistory(histories, user?.uid);
       })
       .catch(() => null);
   }, [tournamentId, handHistoryCount, user?.uid]);
@@ -1697,10 +1717,20 @@ const tournamentHistory = [
 function HistoryView({ ownerId }: { ownerId?: string }) {
   const [filter, setFilter] = useState("All");
   const [selected, setSelected] = useState<string | null>(null);
-  const [localHistory, setLocalHistory] = useState<TournamentHandHistory[]>(() => loadTournamentHistory(ownerId));
-  useEffect(() => subscribeTournamentHistory(() => {
-    setLocalHistory(loadTournamentHistory(ownerId));
-  }, ownerId), [ownerId]);
+  const [localHistory, setLocalHistory] = useState<TournamentHandHistory[]>(() => cachedTournamentHistory(ownerId));
+  const [storageStatus, setStorageStatus] = useState(() => tournamentHistoryStorageStatus(ownerId));
+  useEffect(() => {
+    const refresh = () => {
+      setLocalHistory(cachedTournamentHistory(ownerId));
+      setStorageStatus(tournamentHistoryStorageStatus(ownerId));
+      void loadTournamentHistory(ownerId).then((hands) => {
+        setLocalHistory(hands);
+        setStorageStatus(tournamentHistoryStorageStatus(ownerId));
+      });
+    };
+    refresh();
+    return subscribeTournamentHistory(refresh, ownerId);
+  }, [ownerId]);
   const filteredHistory = filter === "All" ? tournamentHistory : tournamentHistory.filter((entry) => entry.source === filter);
 
   return (
@@ -1709,6 +1739,13 @@ function HistoryView({ ownerId }: { ownerId?: string }) {
         <div><span className="eyebrow">Analysis archive</span><h2>Your tournament history</h2></div>
         <label className="history-filter"><Clock3 size={16} /><select value={filter} onChange={(event) => setFilter(event.target.value)}><option>All</option><option>Imported</option><option>Simulation</option><option>Manual</option></select></label>
       </div>
+      <div className="history-storage-status">
+        <span><strong>{storageStatus.handCount}</strong> / {storageStatus.handLimit} hands</span>
+        <span><strong>{formatStorageBytes(storageStatus.bytesUsed)}</strong> / {formatStorageBytes(storageStatus.byteLimit)}</span>
+        <span>IndexedDB · exact traces retained</span>
+      </div>
+      {storageStatus.lastError && <div className="field-error">History storage error: {storageStatus.lastError}</div>}
+      {storageStatus.evictedHands > 0 && <div className="storage-notice">Oldest {storageStatus.evictedHands} hand{storageStatus.evictedHands === 1 ? "" : "s"} evicted to stay within the retention budget.</div>}
       {localHistory.length > 0 && (
         <section className="history-replays">
           <div className="panel-heading"><strong>RiverLab bot replays</strong><span>{localHistory.length} saved hands</span></div>

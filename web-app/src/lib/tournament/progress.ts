@@ -1,69 +1,13 @@
 import type { TournamentHandHistory, TournamentStreet } from "@/lib/tournament/history";
 import { tournamentBotAnalytics } from "@/lib/tournament/bot-analytics";
 
-const STORAGE_PREFIX = "riverlab:tournament-history:v1:";
-const LEGACY_STORAGE_KEY = "riverlab:tournament-history:v1";
-const HISTORY_EVENT = "riverlab:history-updated";
-const MAX_HANDS = 500;
-
-function historyStorageKey(ownerId?: string) {
-  return `${STORAGE_PREFIX}${ownerId ?? "guest"}`;
-}
-
-export function loadTournamentHistory(ownerId?: string): TournamentHandHistory[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const storageKey = historyStorageKey(ownerId);
-    const stored = window.localStorage.getItem(storageKey);
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      return Array.isArray(parsed) ? parsed as TournamentHandHistory[] : [];
-    }
-    if (!ownerId) {
-      const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (legacy) {
-        const parsed = JSON.parse(legacy);
-        if (Array.isArray(parsed)) {
-          window.localStorage.setItem(storageKey, legacy);
-          window.localStorage.removeItem(LEGACY_STORAGE_KEY);
-          return parsed as TournamentHandHistory[];
-        }
-      }
-    }
-    return [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveTournamentHistory(hands: TournamentHandHistory[], ownerId?: string) {
-  if (typeof window === "undefined" || hands.length === 0) return;
-  const storageKey = historyStorageKey(ownerId);
-  const merged = new Map(loadTournamentHistory(ownerId).map((hand) => [hand.id, hand]));
-  hands.forEach((hand) => merged.set(hand.id, hand));
-  const saved = [...merged.values()]
-    .sort((left, right) => left.startedAt.localeCompare(right.startedAt))
-    .slice(-MAX_HANDS);
-  window.localStorage.setItem(storageKey, JSON.stringify(saved));
-  window.dispatchEvent(new CustomEvent(HISTORY_EVENT, { detail: { ownerId } }));
-}
-
-export function subscribeTournamentHistory(listener: () => void, ownerId?: string) {
-  const storageKey = historyStorageKey(ownerId);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === storageKey) listener();
-  };
-  const onHistoryUpdated = (event: Event) => {
-    const updatedOwnerId = (event as CustomEvent<{ ownerId?: string }>).detail?.ownerId;
-    if (updatedOwnerId === ownerId) listener();
-  };
-  window.addEventListener(HISTORY_EVENT, onHistoryUpdated);
-  window.addEventListener("storage", onStorage);
-  return () => {
-    window.removeEventListener(HISTORY_EVENT, onHistoryUpdated);
-    window.removeEventListener("storage", onStorage);
-  };
-}
+export {
+  cachedTournamentHistory,
+  loadTournamentHistory,
+  saveTournamentHistory,
+  subscribeTournamentHistory,
+  tournamentHistoryStorageStatus,
+} from "@/lib/tournament/history-storage";
 
 export function tournamentProgress(history: TournamentHandHistory[]) {
   const playerHands = history.filter((hand) =>

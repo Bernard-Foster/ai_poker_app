@@ -47,6 +47,7 @@ Example: `RL-2.0.1-005`
 | RL-2.2.0-005 | Add bounded exploit tendencies from accumulated Hero actions without changing neutral grading. | Complete for feature validation | Bot adaptation policy, both tournament engines, history diagnostics | Sample gates, fold/call/c-bet fixtures, policy integration, history round-trip, tournament suite |
 | RL-2.2.0-006 | Add bounded ICM-aware personality plus interactive diagnostics-derived bot-decision replay. | Complete for feature validation | Tournament context, bot policy, history, dashboard replay | Bubble and short-stack fixtures, legacy replay test, history round-trip, production build |
 | RL-2.2.0-007 | Record trace-v2 stages 0–10 from raw engine input through complete classification derivation, policy transforms, legal selection, sizing, engine execution, and hand outcome; replay exact stages verbatim. | Complete for feature validation | Bot policy, trace contract, tournament engine, history, trace-first replay | Complete-stage assertion, raw-classification formulas, execution/outcome fixtures, history round-trip, tournament suite, production build |
+| RL-2.2.0-008 | Persist exact trace histories in IndexedDB with 500-hand/100 MB retention, legacy localStorage migration, and visible storage status/errors. | Complete for feature validation | History storage, Progress, History, tournament/import saves | IndexedDB migration/merge smoke, byte/hand eviction, owner isolation, tournament suite, production build |
 
 ## Planned
 

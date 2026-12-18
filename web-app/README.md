@@ -20,6 +20,10 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Firebase Hosting previews
+
+The Firebase SDK is restricted to version 12 because the Firebase Hosting framework adapter's `firebase-frameworks` dependency currently supports Firebase through version 12. Check its peer dependencies before upgrading the SDK; Cloud Build installs the adapter separately from the GitHub Actions runner.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

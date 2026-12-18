@@ -92,6 +92,10 @@ export function tournamentHistoryToText(hand: TournamentHandHistory) {
     const cards = player.holeCards?.map((card) => `${card.rank}${card.suit}`).join("") ?? "??";
     lines.push(`Seat ${player.seat + 1}: ${player.name} (${player.startingStack} chips)${player.isHero ? ` [${cards}]` : ""}`);
   });
+  hand.players.forEach((player) => {
+    if (player.holeCards?.length !== 2) return;
+    lines.push(`HoleCards: Seat ${player.seat + 1} ${player.name} [${player.holeCards.map((card) => `${card.rank}${card.suit}`).join("")}]`);
+  });
   const totalPot = hand.winners.reduce(
     (total, winner) => total + winner.amountWon,
     0,

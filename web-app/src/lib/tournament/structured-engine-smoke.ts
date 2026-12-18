@@ -227,6 +227,22 @@ assert.deepEqual(
   imported.hands[0].players.find((player) => player.isHero)?.holeCards,
   hands[0].players.find((player) => player.isHero)?.holeCards,
 );
+assert.deepEqual(
+  imported.hands[0].players.map((player) => [player.name, player.holeCards, player.isHero]),
+  hands[0].players.map((player) => [player.name, player.holeCards, player.isHero]),
+);
+assert(imported.hands[0].players.filter((player) => !player.isHero).every((player) =>
+  player.holeCards?.length === 2,
+));
+const foldedBot = hands[0].players.find((player) =>
+  !player.isHero && hands[0].actions.some((action) => action.player === player.name && action.type === "fold"),
+);
+if (foldedBot) {
+  assert.deepEqual(
+    imported.hands[0].players.find((player) => player.name === foldedBot.name)?.holeCards,
+    foldedBot.holeCards,
+  );
+}
 const originalPotActions = hands[0].actions.filter((action) =>
   action.type !== "post" && action.potBefore !== undefined,
 );

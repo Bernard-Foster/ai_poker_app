@@ -64,6 +64,14 @@ function parseHand(lines: string[], importIndex: number) {
       entryNumber: 1,
     });
   }
+  for (const line of lines) {
+    const match = line.match(/^HoleCards: Seat (\d+) (.+) \[([2-9TJQKAshdc]+)\]$/);
+    if (!match) continue;
+    const player = players.find((candidate) =>
+      candidate.seat === Number(match[1]) - 1 && candidate.name === match[2],
+    );
+    if (player) player.holeCards = parseCards(match[3]);
+  }
   const actions: TournamentHistoryAction[] = [];
   let currentStreet: TournamentStreet = "preflop";
   let finalBoard: PublicCard[] = [];

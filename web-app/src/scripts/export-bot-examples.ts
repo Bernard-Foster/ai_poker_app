@@ -9,7 +9,7 @@ import {
 } from "@/lib/tournament/structures";
 
 const outputDirectory = resolve(process.cwd(), "..", "examples", "bot-trace-runs");
-const startTime = 1_700_000_000_000;
+const startTime = Date.UTC(2026, 11, 18, 0, 0, 0);
 const headsUp = findTournamentPreset("heads-up-drill");
 const classic = findTournamentPreset("classic-24");
 assert(headsUp);

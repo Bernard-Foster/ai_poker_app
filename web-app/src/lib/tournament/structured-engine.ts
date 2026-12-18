@@ -119,6 +119,7 @@ export class StructuredTournamentEngine {
   private level = 1;
   private levelEndsAt: number;
   private breakEndsAt: number | null = null;
+  private currentNow: number;
   private lastAction: string | null = null;
   private handComplete = false;
   private activeHistories = new Map<string, TournamentHandHistory>();
@@ -131,6 +132,7 @@ export class StructuredTournamentEngine {
     this.id = options.id ?? `tour-${crypto.randomUUID()}`;
     this.preset = options.preset;
     this.random = xorshift(options.seed ?? Date.now());
+    this.currentNow = now;
     this.levelEndsAt = now + this.preset.levels[0].durationMinutes * 60_000;
     this.heroTableId = null;
     const templates = this.createTemplates(options.profileOverrides);
@@ -894,7 +896,7 @@ export class StructuredTournamentEngine {
     const finalSeats = (state.table.seats() as Array<{
       totalChips: number;
     } | null>);
-    history.completedAt = new Date().toISOString();
+    history.completedAt = new Date(this.currentNow).toISOString();
     history.finalBoard = finalBoard;
     history.players = history.players.map((player) => ({
       ...player,
@@ -982,7 +984,7 @@ export class StructuredTournamentEngine {
       !state.foldedSeats.has(player.seat),
     );
     if (!winner) return;
-    history.completedAt = new Date().toISOString();
+    history.completedAt = new Date(this.currentNow).toISOString();
     history.finalBoard = state.table.communityCards().map(cardToPublic);
     history.winners = [{
       seat: winner.seat,
@@ -1156,6 +1158,7 @@ export class StructuredTournamentEngine {
   }
 
   private advanceClock(now: number) {
+    this.currentNow = now;
     if (this.breakEndsAt !== null) {
       if (now < this.breakEndsAt) return;
       const nextLevel = Math.min(this.level + 1, this.preset.levels.length);

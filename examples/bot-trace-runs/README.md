@@ -19,7 +19,7 @@ The export runner uses a deterministic passive Hero policy:
 2. Otherwise call when legal.
 3. Otherwise fold when legal.
 
-This isolates bot behavior and keeps run-to-run differences attributable to the tournament seed.
+This isolates bot behavior and keeps run-to-run differences attributable to the tournament seed. All start, action, and completion timestamps come from the same engine clock and are serialized as UTC `Z` values; the fixed 2023 timeline is deterministic fixture data, not wall-clock time.
 
 ## Trace Contents
 

@@ -70,6 +70,10 @@ while (moves < 100) {
 }
 const hands = historyEngine.history();
 assert.equal(hands.length, 1);
+assert(hands[0].startedAt.endsWith("Z"));
+assert(hands[0].completedAt?.endsWith("Z"));
+assert(Date.parse(hands[0].completedAt!) >= Date.parse(hands[0].startedAt));
+assert.equal(new Date(hands[0].startedAt).getUTCFullYear(), new Date(hands[0].completedAt!).getUTCFullYear());
 const latestDecision = historyEngine.latestHeroDecision();
 assert(latestDecision);
 const solverUpgrade = {

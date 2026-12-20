@@ -34,6 +34,33 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Multiplayer: all writes go through server-side functions.
+    match /tournaments/{tournamentId} {
+      allow read: if signedIn();
+      allow write: if false;
+
+      match /entrants/{entrantId} {
+        allow read: if signedIn();
+        allow write: if false;
+      }
+    }
+
+    match /tables/{tableId} {
+      allow read: if signedIn();
+      allow write: if false;
+
+      match /actions/{actionId} {
+        allow read: if signedIn();
+        allow write: if false;
+      }
+
+      // Hole cards: visible only to the owning player.
+      match /private/{uid} {
+        allow read: if owns(uid);
+        allow write: if false;
+      }
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

@@ -1,16 +1,21 @@
 import {GoogleGenAI} from "@google/genai";
 import {onRequest} from "firebase-functions/v2/https";
 
-const MAX_BODY_BYTES = 24 * 1024;
-const MODEL = process.env.GEMINI_COACH_MODEL || "gemini-2.5-flash";
+const MAX_BODY_BYTES = 64 * 1024;
+const MODEL = process.env.GEMINI_COACH_MODEL || "gemini-flash-latest";
 const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT ||
   process.env.GCLOUD_PROJECT || "poker-app-7584b";
 const LOCATION = process.env.GEMINI_LOCATION || "us-central1";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY ||
+  process.env.GOOGLE_API_KEY;
 
-const gemini = new GoogleGenAI({
-  vertexai: true,
+const gemini = GEMINI_API_KEY ? new GoogleGenAI({
+  apiKey: GEMINI_API_KEY,
+}) : new GoogleGenAI({
+  enterprise: true,
   project: PROJECT_ID,
   location: LOCATION,
+  apiVersion: "v1",
 });
 
 const SYSTEM_INSTRUCTION = `
@@ -31,6 +36,12 @@ Rules:
   recommendations.
 - End with one concrete practice focus.
 `;
+
+type BotTracePromptRequest = {
+  promptVersion: number;
+  systemInstruction: string;
+  prompt: string;
+};
 
 type CoachFacts = {
   street: string;
@@ -86,6 +97,52 @@ function isStringArray(value: unknown): value is string[] {
 }
 
 /**
+ * Validates the complete trace-v2 prompt envelope.
+ * @param {unknown} value Candidate trace prompt request.
+ * @return {boolean} Whether the request can be sent to Gemini.
+ */
+export function isBotTracePromptRequest(
+  value: unknown,
+): value is BotTracePromptRequest {
+  if (!value || typeof value !== "object") return false;
+  const data = value as Record<string, unknown>;
+  if (data.promptVersion !== 1 ||
+      typeof data.systemInstruction !== "string" ||
+      data.systemInstruction.length < 200 ||
+      data.systemInstruction.length > 12_000 ||
+      typeof data.prompt !== "string" ||
+      data.prompt.length < 500 ||
+      data.prompt.length > 48_000) {
+    return false;
+  }
+  const begin = data.prompt.indexOf("RIVERLAB_TRACE_PAYLOAD_BEGIN");
+  const end = data.prompt.indexOf("RIVERLAB_TRACE_PAYLOAD_END");
+  if (begin < 0 || end <= begin) return false;
+  try {
+    const json = data.prompt.slice(
+      begin + "RIVERLAB_TRACE_PAYLOAD_BEGIN".length,
+      end,
+    );
+    const payload = JSON.parse(json) as {
+      decision?: {trace?: {
+        traceVersion?: number;
+        stages?: Array<{sequence?: number; kind?: string}>;
+      }};
+    };
+    const trace = payload.decision?.trace;
+    return trace?.traceVersion === 2 &&
+      Array.isArray(trace.stages) &&
+      trace.stages.length === 11 &&
+      trace.stages.every((stage, index) =>
+        stage.sequence === index && typeof stage.kind === "string",
+      ) &&
+      trace.stages[10]?.kind === "outcome";
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Validates the minimum structured facts from the review pipeline.
  * @param {unknown} value Candidate coach facts.
  * @return {boolean} Whether the value can be used as coach facts.
@@ -133,10 +190,14 @@ export const explainHand = onRequest({
     response.status(413).json({error: "PAYLOAD_TOO_LARGE"});
     return;
   }
-  if (!isCoachFacts(request.body?.facts)) {
+  const tracePrompt = isBotTracePromptRequest(request.body) ?
+    request.body : null;
+  const coachFacts = isCoachFacts(request.body?.facts) ?
+    request.body.facts : null;
+  if (!tracePrompt && !coachFacts) {
     response.status(400).json({
-      error: "INVALID_COACH_FACTS",
-      message: "A validated CoachFacts payload is required.",
+      error: "INVALID_COACH_REQUEST",
+      message: "A validated CoachFacts or trace-v2 prompt payload is required.",
     });
     return;
   }
@@ -149,15 +210,16 @@ export const explainHand = onRequest({
       contents: [{
         role: "user",
         parts: [{
-          text: [
+          text: tracePrompt ? tracePrompt.prompt : [
             "Explain this verified hand decision without recalculating it.",
-            JSON.stringify(request.body.facts),
+            JSON.stringify(coachFacts),
           ].join("\n\n"),
         }],
       }],
       config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        temperature: 0.25,
+        systemInstruction: tracePrompt ?
+          tracePrompt.systemInstruction : SYSTEM_INSTRUCTION,
+        temperature: 0.2,
       },
     });
 

@@ -1,6 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+// ... rest of the file content will be replaced later
 
-void main() {
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    print('✅ Firebase initialized successfully.');
+  } catch (e) {
+    print('❌ Failed to initialize Firebase. Make sure run "flutterfire configure" and add dependencies to pubspec.yaml.');
+    print('Error: $e');
+  }
   runApp(const MyApp());
 }
 

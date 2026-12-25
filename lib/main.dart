@@ -1,3 +1,7 @@
+import 'services/game_state_service.dart';
+import 'dart:io';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
@@ -159,10 +163,12 @@ class _PokerPageState extends State<PokerPage> {
     super.initState();
   }
 
-  void _onHeroCardTapped(Card card) {
+  void _onHeroCardTapped(Card card) async {
     setState(() {
       _heroCards.remove(card);
     });
+    // POC: Export snapshot after a card is removed from the hand
+    await _handleGameEnd();
   }
 
   void _onVillainCardTapped(Card card) {

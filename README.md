@@ -4,6 +4,11 @@ A new Flutter project.
 
 ## Getting Started
 
+## Game State Export Feature
+
+The core logic for generating `GameStateSnapshot` and logging game events has been implemented in the core services.
+⚠️ **NOTE:** The current implementation is in a Dart/Flutter structure and must be refactored into the JavaScript/TypeScript React environment.
+
 This project is a starting point for a Flutter application.
 
 A few resources to get you started if this is your first Flutter project:

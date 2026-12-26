@@ -1,0 +1,6 @@
+# Project Structure & Guardrails
+- Repo root contains legacy/conceptual files and the main React/TypeScript web app in `web-app/`.
+- Always check `web-app/package.json` before running npm scripts or claiming a script is missing.
+- Run web app commands with `cd web-app && <cmd>` or `npm --prefix web-app <cmd>`.
+- Never claim code or tests are "verified" unless `execute_command` returned actual stdout confirming the result.
+- When running git commands, never hardcode `main`. Check `git branch --show-current` and push with `git push origin HEAD`.

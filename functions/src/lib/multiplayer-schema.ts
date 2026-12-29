@@ -184,6 +184,6 @@ export function validateSubmitMoveRequest(
     Number.isInteger(data.expectedRevision) &&
     (data.expectedRevision ?? -1) >= 0 &&
     isMultiplayerActionType(data.action) &&
-    (data.amount === undefined ||
+    (data.amount === undefined || data.amount === null ||
       (Number.isInteger(data.amount) && (data.amount ?? -1) >= 0));
 }

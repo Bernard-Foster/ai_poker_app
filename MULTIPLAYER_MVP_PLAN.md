@@ -23,6 +23,19 @@ Branch for this work: `firebase-integration-feature`
   integration test.
 - The signed-out room gate and invite-prefill flow pass Playwright in
   `web-app/tests/multiplayer.spec.ts`.
+- The two-browser Auth/Functions/Firestore emulator flow passes signup, create,
+  join, private cards, call, check, fold, and synchronized completion in
+  `web-app/tests/multiplayer-two-client.spec.ts`.
+- Auth mode switching no longer steals password focus when Create Account is
+  selected.
+- Callable move validation accepts Firebase's `null` representation for omitted
+  optional amounts, and the client omits amounts for fold/check/call requests.
+- Emulator integration now covers a full preflop-to-river showdown, all-in board
+  auto-runout, chip conservation, and a three-player unequal-stack side pot.
+- The deterministic suite now covers split pots, odd-chip order, comparator
+  direction, short/full all-in reopening, side-pot eligibility, and seat rotation.
+- A real two-account hosted Firebase smoke completed a hand and verified
+  owner-only hole-card reads before deleting its temporary room and Auth users.
 
 ## Current Architecture
 
@@ -134,7 +147,8 @@ One playable hand per room is sufficient for this MVP.
 The rules and default Functions codebase are deployed to `poker-app-7584b`, and
 the hosted unauthenticated authentication boundary has been verified.
 
-Remaining hosted smoke check: complete one real two-account hand.
+Hosted smoke complete: the repeatable script uses two temporary production Auth
+users, completes one hand, verifies owner-only private cards, and cleans up.
 
 Tasks:
 
@@ -229,9 +243,12 @@ Validation:
 - stale-revision response leaves the UI on the latest subscription state
 - no raw stack traces or implementation details appear in the interface
 
-### 4. Expand Betting and Showdown Regression Coverage
+### 4. Expand Betting and Showdown Regression Coverage (Complete for MVP)
 
-The basic hand path passes, but the engine needs deterministic edge-case tests.
+The suite covers fold completion, check-around through river showdown, all-in
+auto-runout, two-player chip conservation, reconnect authorization, non-contiguous
+turn order, short/full raise reopening, comparator direction, split pots,
+odd-chip order, and a three-player main/side pot with unequal stacks.
 
 Add focused tests for:
 
@@ -259,9 +276,12 @@ Validation:
 - all existing smoke tests remain green
 - new assertions prove total player stacks plus pot is unchanged except at payout
 
-### 5. Add Two-Client End-to-End Tests
+### 5. Add Two-Client End-to-End Tests (Complete for Emulator Flow)
 
-Required to prove the actual UI and callable boundary, not only server functions.
+`web-app/tests/multiplayer-two-client.spec.ts` now proves the actual UI, Auth,
+callable, Firestore rules, private-card, turn, fold, and completion boundary with
+two isolated browser contexts. The separate hosted smoke also completes one real
+two-account hand and cleans up its temporary Auth users and room.
 
 Tasks:
 
@@ -332,7 +352,6 @@ Do not include these in the first multiplayer MVP unless the scope is changed:
 - reconnect grace periods and automatic timeouts
 - chat
 - leaderboard or matchmaking
-- Flutter multiplayer UI
 - production cleanup jobs and anti-cheat beyond callable authentication
 
 Keep the existing `StructuredTournamentEngine` as the source of truth for the
@@ -382,7 +401,9 @@ npx eslint src/components/multiplayer-view.tsx \
   src/client/gameClient.ts \
   src/types/multiplayer.ts
 npm run build
-npx playwright test tests/navigation.spec.ts tests/multiplayer.spec.ts
+npx playwright test tests/navigation.spec.ts \
+  tests/multiplayer.spec.ts \
+  tests/multiplayer-two-client.spec.ts
 ```
 
 Also run the Firestore emulator integration from the repository root:

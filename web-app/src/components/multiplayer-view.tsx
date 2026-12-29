@@ -228,7 +228,7 @@ export function MultiplayerView({ onSignIn }: { onSignIn: () => void }) {
         gameId: game.gameId,
         expectedRevision: game.revision,
         action,
-        amount: numericAmount,
+        ...(numericAmount === undefined ? {} : {amount: numericAmount}),
       }));
       setAmount("");
     } catch (requestError) {

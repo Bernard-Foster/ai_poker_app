@@ -1,7 +1,7 @@
-import {getFunctions, httpsCallable} from "firebase/functions";
-import {doc, onSnapshot} from "firebase/firestore";
+import {connectFunctionsEmulator, getFunctions, httpsCallable} from "firebase/functions";
+import {connectFirestoreEmulator, doc, onSnapshot} from "firebase/firestore";
 import {getFirestore} from "firebase/firestore";
-import {firebaseApp} from "@/lib/firebase/client";
+import {firebaseApp, useFirebaseEmulators} from "@/lib/firebase/client";
 import type {
   CreateGameRequest,
   JoinGameRequest,
@@ -13,6 +13,11 @@ import type {
 
 const functions = getFunctions(firebaseApp, "us-central1");
 const firestore = getFirestore(firebaseApp);
+
+if (useFirebaseEmulators) {
+  connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+  connectFirestoreEmulator(firestore, "127.0.0.1", 8080);
+}
 
 export async function createMultiplayerSession(request: CreateGameRequest) {
   const callable = httpsCallable<CreateGameRequest, MultiplayerPublicGame>(

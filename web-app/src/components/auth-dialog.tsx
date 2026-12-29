@@ -51,8 +51,9 @@ export function AuthDialog({
 
   useEffect(() => {
     if (!open) return;
-    window.setTimeout(() => emailRef.current?.focus(), 0);
-  }, [open, mode]);
+    const timer = window.setTimeout(() => emailRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [open]);
 
   if (!open) return null;
 
@@ -150,10 +151,10 @@ export function AuthDialog({
             </div>
             <form onSubmit={(event) => void submit(event)}>
               {mode === "signup" && (
-                <label className="auth-field"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" placeholder="Bernard" /></label>
+                <label className="auth-field" key="name"><span>Name</span><input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" placeholder="Bernard" /></label>
               )}
-              <label className="auth-field"><span>Email</span><input ref={emailRef} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label>
-              <label className="auth-field"><span>Password</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={6} required /></label>
+              <label className="auth-field" key="email"><span>Email</span><input ref={emailRef} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></label>
+              <label className="auth-field" key="password"><span>Password</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={6} required /></label>
               {message && <p className="auth-error" role="alert">{message}</p>}
               {resetNotice && <p className="auth-notice">Password reset email sent.</p>}
               <button className="primary-button auth-submit" type="submit" disabled={busy}><Mail size={16} />{busy ? "Working" : mode === "signin" ? "Sign in" : "Create account"}</button>

@@ -70,6 +70,7 @@ function publicPlayer(
 function legalActionsFor(
   game: MultiplayerPublicGame,
   player: MultiplayerPublicPlayer,
+  actedPlayerUids: string[] = [],
 ): MultiplayerLegalAction[] {
   if (game.status !== "running" || player.folded || player.allIn) return [];
   const maximumContribution = Math.max(
@@ -96,7 +97,9 @@ function legalActionsFor(
     {type: "fold"},
     {type: "call", minAmount: callAmount, maxAmount: callAmount},
   ];
-  if (player.stack > callAmount) {
+  const shortRaiseCompletedAction = actedPlayerUids.includes(player.uid) &&
+    amountToCall < game.minimumRaise;
+  if (player.stack > callAmount && !shortRaiseCompletedAction) {
     actions.push({
       type: "raise",
       minAmount: Math.min(
@@ -117,7 +120,7 @@ function nextStreet(street: MultiplayerPublicGame["street"]) {
   return "complete" as const;
 }
 
-type RankedHand = {
+export type RankedHand = {
   uid: string;
   hand: PokerHand;
 };
@@ -141,14 +144,14 @@ function showdownWinners(ranked: RankedHand[], eligibleUids: Set<string>) {
       return;
     }
     const comparison = PokerHand.compare(candidate.hand, winners[0].hand);
-    if (comparison > 0) winners = [candidate];
+    if (comparison < 0) winners = [candidate];
     else if (comparison === 0) winners.push(candidate);
   });
   return winners;
 }
 
 /** Distributes main and side pots, starting odd chips left of the button. */
-function awardShowdownPots(
+export function awardShowdownPots(
   players: MultiplayerPublicPlayer[],
   ranked: RankedHand[],
   buttonSeat: number,
@@ -428,7 +431,9 @@ export async function startMultiplayerGame(
       schemaVersion: MULTIPLAYER_SCHEMA_VERSION,
       gameId: game.gameId,
       remainingDeck: deck,
-      actedPlayerUids: [],
+      actedPlayerUids: [players.find((player) =>
+        player.seat === bigBlindSeat,
+      )?.uid].filter((playerUid): playerUid is string => !!playerUid),
     };
     transaction.set(gameRef.collection("privateState").doc("state"), {
       ...internal,
@@ -602,55 +607,64 @@ export async function submitMultiplayerMove(
           player.streetContribution === maximumContribution,
         );
       if (roundComplete) {
-        if (street === "river") {
-          const showdownRefs = players
-            .filter((player) => !player.folded)
-            .map((player) =>
-              gameRef.collection("privatePlayers").doc(player.uid),
+        let autoAdvance = true;
+        while (autoAdvance && status === "running") {
+          if (street === "river") {
+            const showdownRefs = players
+              .filter((player) => !player.folded)
+              .map((player) =>
+                gameRef.collection("privatePlayers").doc(player.uid),
+              );
+            const privateSnapshots = await transaction.getAll(...showdownRefs);
+            const ranked = privateSnapshots.map((privateSnapshot) => {
+              const privateData = privateSnapshot.data() as {
+                uid: string;
+                holeCards: PublicCard[];
+              };
+              return {
+                uid: privateData.uid,
+                hand: evaluateCards(privateData.holeCards, board),
+              };
+            });
+            players = awardShowdownPots(
+              players,
+              ranked,
+              game.buttonSeat ?? 0,
             );
-          const privateSnapshots = await transaction.getAll(...showdownRefs);
-          const ranked = privateSnapshots.map((privateSnapshot) => {
-            const privateData = privateSnapshot.data() as {
-              uid: string;
-              holeCards: PublicCard[];
-            };
-            return {
-              uid: privateData.uid,
-              hand: evaluateCards(privateData.holeCards, board),
-            };
-          });
-          players = awardShowdownPots(
-            players,
-            ranked,
-            game.buttonSeat ?? 0,
-          );
-          pot = 0;
-          status = "complete";
-          street = "complete";
-          currentPlayerUid = null;
-        } else {
-          street = nextStreet(street);
-          const drawCount = street === "flop" ? 3 : 1;
-          board = [...board, ...deck.splice(-drawCount)];
-          players = players.map((player) => ({
-            ...player,
-            streetContribution: 0,
-          }));
-          actedPlayerUids = [];
-          minimumRaise = game.bigBlind;
-          currentPlayerUid = nextActivePlayer(players, game.buttonSeat ?? 0);
+            pot = 0;
+            status = "complete";
+            street = "complete";
+            currentPlayerUid = null;
+            autoAdvance = false;
+          } else {
+            street = nextStreet(street);
+            const drawCount = street === "flop" ? 3 : 1;
+            board = [...board, ...deck.splice(-drawCount)];
+            players = players.map((player) => ({
+              ...player,
+              streetContribution: 0,
+            }));
+            actedPlayerUids = [];
+            minimumRaise = game.bigBlind;
+            currentPlayerUid = nextActivePlayer(players, game.buttonSeat ?? 0);
+            autoAdvance = currentPlayerUid === null;
+          }
+        }
+        if (status === "running") {
           const nextActor = players.find((player) =>
             player.uid === currentPlayerUid,
           );
           const nextState = {...game, status, street, players, pot};
-          legalActions = nextActor ? legalActionsFor(nextState, nextActor) : [];
+          legalActions = nextActor ?
+            legalActionsFor(nextState, nextActor, actedPlayerUids) : [];
         }
       } else {
         const nextActor = players.find((player) =>
           player.uid === currentPlayerUid,
         );
         const nextState = {...game, status, street, players, pot};
-        legalActions = nextActor ? legalActionsFor(nextState, nextActor) : [];
+        legalActions = nextActor ?
+          legalActionsFor(nextState, nextActor, actedPlayerUids) : [];
       }
     }
     const updated: MultiplayerPublicGame = {

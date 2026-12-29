@@ -58,20 +58,21 @@ async function run() {
     .data() as MultiplayerInternalState;
   assert.equal(internal.remainingDeck.length, 48);
 
-  const onFlop = await submitMultiplayerMove(firestore, "host", {
+  const flop = await submitMultiplayerMove(firestore, "host", {
     gameId,
     expectedRevision: running.revision,
     action: "call",
     amount: 50,
   });
-  const flop = await submitMultiplayerMove(firestore, "guest", {
-    gameId,
-    expectedRevision: onFlop.revision,
-    action: "check",
-  });
   assert.equal(flop.street, "flop");
   assert.equal(flop.board.length, 3);
   assert.equal(flop.currentPlayerUid, "guest");
+  const afterGuestCheck = await submitMultiplayerMove(firestore, "guest", {
+    gameId,
+    expectedRevision: flop.revision,
+    action: "check",
+  });
+  assert.equal(afterGuestCheck.currentPlayerUid, "host");
 
   await assert.rejects(
     submitMultiplayerMove(firestore, "host", {
@@ -82,14 +83,231 @@ async function run() {
     (error: unknown) => error instanceof HttpsError && error.code === "aborted",
   );
 
-  const complete = await submitMultiplayerMove(firestore, "guest", {
+  const complete = await submitMultiplayerMove(firestore, "host", {
     gameId,
-    expectedRevision: flop.revision,
+    expectedRevision: afterGuestCheck.revision,
     action: "fold",
   });
   assert.equal(complete.status, "complete");
   assert.equal(complete.currentPlayerUid, null);
   assert.equal(complete.pot, 0);
+
+  const showdownWaiting = await createMultiplayerGame(firestore, "show-host", {
+    displayName: "Showdown Host",
+    maxPlayers: 2,
+    startingStack: 1_000,
+    smallBlind: 50,
+    bigBlind: 100,
+  });
+  const showdownGameId = showdownWaiting.gameId;
+  await joinMultiplayerGame(firestore, "show-guest", {
+    gameId: showdownGameId,
+    displayName: "Showdown Guest",
+  });
+  let showdown = await startMultiplayerGame(firestore, "show-host", {
+    gameId: showdownGameId,
+  });
+  showdown = await submitMultiplayerMove(firestore, "show-host", {
+    gameId: showdownGameId,
+    expectedRevision: showdown.revision,
+    action: "call",
+  });
+  assert.equal(showdown.street, "flop");
+  for (const expectedStreet of ["turn", "river", "complete"] as const) {
+    showdown = await submitMultiplayerMove(firestore, "show-guest", {
+      gameId: showdownGameId,
+      expectedRevision: showdown.revision,
+      action: "check",
+    });
+    showdown = await submitMultiplayerMove(firestore, "show-host", {
+      gameId: showdownGameId,
+      expectedRevision: showdown.revision,
+      action: "check",
+    });
+    assert.equal(showdown.street, expectedStreet);
+  }
+  assert.equal(showdown.status, "complete");
+  assert.equal(showdown.board.length, 5);
+  assert.equal(showdown.pot, 0);
+  assert.equal(
+    showdown.players.reduce((total, player) => total + player.stack, 0),
+    2_000,
+  );
+
+  const allInWaiting = await createMultiplayerGame(firestore, "allin-host", {
+    displayName: "All-in Host",
+    maxPlayers: 2,
+    startingStack: 1_000,
+    smallBlind: 50,
+    bigBlind: 100,
+  });
+  const allInGameId = allInWaiting.gameId;
+  await joinMultiplayerGame(firestore, "allin-guest", {
+    gameId: allInGameId,
+    displayName: "All-in Guest",
+  });
+  let allIn = await startMultiplayerGame(firestore, "allin-host", {
+    gameId: allInGameId,
+  });
+  allIn = await submitMultiplayerMove(firestore, "allin-host", {
+    gameId: allInGameId,
+    expectedRevision: allIn.revision,
+    action: "raise",
+    amount: 950,
+  });
+  allIn = await submitMultiplayerMove(firestore, "allin-guest", {
+    gameId: allInGameId,
+    expectedRevision: allIn.revision,
+    action: "call",
+  });
+  assert.equal(allIn.status, "complete");
+  assert.equal(allIn.street, "complete");
+  assert.equal(allIn.board.length, 5);
+  assert.equal(allIn.currentPlayerUid, null);
+  assert.equal(allIn.legalActions.length, 0);
+  assert.equal(allIn.pot, 0);
+  assert.equal(
+    allIn.players.reduce((total, player) => total + player.stack, 0),
+    2_000,
+  );
+
+  for (const raiseCase of [
+    {short: true, stack: 150, amount: 150, canRaise: false},
+    {short: false, stack: 200, amount: 200, canRaise: true},
+  ]) {
+    const prefix = raiseCase.short ? "short-raise" : "full-raise";
+    const waiting = await createMultiplayerGame(
+      firestore,
+      `${prefix}-button`,
+      {
+        displayName: "Button",
+        maxPlayers: 3,
+        startingStack: 1_000,
+        smallBlind: 50,
+        bigBlind: 100,
+      },
+    );
+    const raiseGameId = waiting.gameId;
+    await joinMultiplayerGame(firestore, `${prefix}-small`, {
+      gameId: raiseGameId,
+      displayName: "Small Blind",
+    });
+    await joinMultiplayerGame(firestore, `${prefix}-big`, {
+      gameId: raiseGameId,
+      displayName: "Big Blind",
+    });
+    const raiseRef = firestore.collection("games").doc(raiseGameId);
+    const raiseSnapshot = await raiseRef.get();
+    const raiseData = raiseSnapshot.data();
+    if (!raiseData) throw new Error("Raise test game is missing.");
+    await raiseRef.update({
+      players: raiseData.players.map((player: {
+        uid: string;
+        stack: number;
+      }) => ({
+        ...player,
+        stack: player.uid === `${prefix}-button` ?
+          raiseCase.stack : player.stack,
+      })),
+    });
+    let raiseState = await startMultiplayerGame(
+      firestore,
+      `${prefix}-button`,
+      {gameId: raiseGameId},
+    );
+    assert.equal(raiseState.currentPlayerUid, `${prefix}-button`);
+    raiseState = await submitMultiplayerMove(firestore, `${prefix}-button`, {
+      gameId: raiseGameId,
+      expectedRevision: raiseState.revision,
+      action: "raise",
+      amount: raiseCase.amount,
+    });
+    assert.equal(raiseState.currentPlayerUid, `${prefix}-small`);
+    raiseState = await submitMultiplayerMove(firestore, `${prefix}-small`, {
+      gameId: raiseGameId,
+      expectedRevision: raiseState.revision,
+      action: "call",
+    });
+    assert.equal(raiseState.currentPlayerUid, `${prefix}-big`);
+    const reopenRaise = raiseState.legalActions.find((action) =>
+      action.type === "raise",
+    );
+    assert.equal(!!reopenRaise, raiseCase.canRaise);
+  }
+
+  const sidePotWaiting = await createMultiplayerGame(firestore, "side-short", {
+    displayName: "Side Short",
+    maxPlayers: 3,
+    startingStack: 300,
+    smallBlind: 50,
+    bigBlind: 100,
+  });
+  const sidePotGameId = sidePotWaiting.gameId;
+  await joinMultiplayerGame(firestore, "side-one", {
+    gameId: sidePotGameId,
+    displayName: "Side One",
+  });
+  await joinMultiplayerGame(firestore, "side-two", {
+    gameId: sidePotGameId,
+    displayName: "Side Two",
+  });
+  const sidePotRef = firestore.collection("games").doc(sidePotGameId);
+  const sidePotSnapshot = await sidePotRef.get();
+  const sidePotData = sidePotSnapshot.data();
+  if (!sidePotData) throw new Error("Side-pot game is missing.");
+  await sidePotRef.update({
+    players: sidePotData.players.map((player: {
+      uid: string;
+      stack: number;
+    }) => ({
+      ...player,
+      stack: player.uid === "side-short" ? 300 : 1_000,
+    })),
+  });
+  let sidePot = await startMultiplayerGame(firestore, "side-short", {
+    gameId: sidePotGameId,
+  });
+  sidePot = await submitMultiplayerMove(firestore, "side-short", {
+    gameId: sidePotGameId,
+    expectedRevision: sidePot.revision,
+    action: "raise",
+    amount: 300,
+  });
+  sidePot = await submitMultiplayerMove(firestore, "side-one", {
+    gameId: sidePotGameId,
+    expectedRevision: sidePot.revision,
+    action: "call",
+  });
+  sidePot = await submitMultiplayerMove(firestore, "side-two", {
+    gameId: sidePotGameId,
+    expectedRevision: sidePot.revision,
+    action: "call",
+  });
+  assert.equal(sidePot.street, "flop");
+  sidePot = await submitMultiplayerMove(firestore, "side-one", {
+    gameId: sidePotGameId,
+    expectedRevision: sidePot.revision,
+    action: "bet",
+    amount: 700,
+  });
+  sidePot = await submitMultiplayerMove(firestore, "side-two", {
+    gameId: sidePotGameId,
+    expectedRevision: sidePot.revision,
+    action: "call",
+  });
+  assert.equal(sidePot.status, "complete", JSON.stringify({
+    street: sidePot.street,
+    pot: sidePot.pot,
+    currentPlayerUid: sidePot.currentPlayerUid,
+    players: sidePot.players,
+  }));
+  assert.equal(sidePot.street, "complete");
+  assert.equal(sidePot.board.length, 5);
+  assert.equal(sidePot.pot, 0);
+  assert.equal(
+    sidePot.players.reduce((total, player) => total + player.stack, 0),
+    2_300,
+  );
 
   assert.equal(await restStatus(`games/${gameId}`, "host"), 200);
   assert.equal(

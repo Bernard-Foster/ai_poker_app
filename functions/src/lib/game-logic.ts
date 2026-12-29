@@ -16,8 +16,10 @@ export function nextActivePlayer(
   actingSeat: number,
 ) {
   const ordered = [...players].sort((left, right) => left.seat - right.seat);
+  const actingIndex = ordered.findIndex((player) => player.seat === actingSeat);
+  if (actingIndex < 0) return null;
   for (let offset = 1; offset <= ordered.length; offset += 1) {
-    const candidate = ordered[(actingSeat + offset) % ordered.length];
+    const candidate = ordered[(actingIndex + offset) % ordered.length];
     if (!candidate.folded && !candidate.allIn) return candidate.uid;
   }
   return null;

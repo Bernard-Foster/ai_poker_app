@@ -5,6 +5,7 @@ import {firebaseApp} from "@/lib/firebase/client";
 import type {
   CreateGameRequest,
   JoinGameRequest,
+  MultiplayerPrivatePlayer,
   MultiplayerPublicGame,
   StartGameRequest,
   SubmitMoveRequest,
@@ -31,6 +32,15 @@ export async function joinMultiplayerSession(request: JoinGameRequest) {
   return result.data;
 }
 
+export async function getMultiplayerSession(request: StartGameRequest) {
+  const callable = httpsCallable<StartGameRequest, MultiplayerPublicGame>(
+    functions,
+    "getMultiplayerSession",
+  );
+  const result = await callable(request);
+  return result.data;
+}
+
 export async function startMultiplayerSession(request: StartGameRequest) {
   const callable = httpsCallable<StartGameRequest, MultiplayerPublicGame>(
     functions,
@@ -52,10 +62,28 @@ export async function submitMultiplayerMove(request: SubmitMoveRequest) {
 export function subscribeMultiplayerGame(
   gameId: string,
   listener: (game: MultiplayerPublicGame) => void,
+  onError?: (error: Error) => void,
 ) {
   return onSnapshot(doc(firestore, "games", gameId), (snapshot) => {
     if (snapshot.exists()) {
       listener(snapshot.data() as MultiplayerPublicGame);
     }
-  });
+  }, onError);
+}
+
+export function subscribeMultiplayerCards(
+  gameId: string,
+  uid: string,
+  listener: (player: MultiplayerPrivatePlayer) => void,
+  onError?: (error: Error) => void,
+) {
+  return onSnapshot(
+    doc(firestore, "games", gameId, "privatePlayers", uid),
+    (snapshot) => {
+      if (snapshot.exists()) {
+        listener(snapshot.data() as MultiplayerPrivatePlayer);
+      }
+    },
+    onError,
+  );
 }

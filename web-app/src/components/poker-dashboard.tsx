@@ -20,12 +20,14 @@ import {
   Sparkles,
   Trophy,
   Upload,
+  Users,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AdSlot } from "@/components/ad-slot";
 import { AuthDialog } from "@/components/auth-dialog";
 import { useAuth } from "@/components/auth-provider";
+import { MultiplayerView } from "@/components/multiplayer-view";
 import { RangeMatrix } from "@/components/range-matrix";
 import { botTemplates, defaultBotTemplate } from "@/lib/bots/templates";
 import {
@@ -73,7 +75,7 @@ import type {
   TournamentSnapshot,
 } from "@/lib/tournament/engine";
 
-type View = "review" | "dojo" | "tournament" | "history" | "ranges" | "progress";
+type View = "review" | "dojo" | "tournament" | "multiplayer" | "history" | "ranges" | "progress";
 
 type NavItem = {
   id: View;
@@ -103,6 +105,7 @@ const navItems: NavItem[] = [
   { id: "review", label: "Hand Review", icon: BookOpen },
   { id: "dojo", label: "Dojo", icon: Sparkles },
   { id: "tournament", label: "Tournament Lab", icon: Trophy },
+  { id: "multiplayer", label: "Multiplayer", icon: Users },
   { id: "history", label: "History", icon: History },
   { id: "ranges", label: "Ranges", icon: Layers3 },
 ];
@@ -285,6 +288,7 @@ export function PokerDashboard() {
           )}
           {view === "dojo" && <DojoView onSignIn={() => setAuthOpen(true)} />}
           {view === "tournament" && <TournamentView />}
+          {view === "multiplayer" && <MultiplayerView onSignIn={() => setAuthOpen(true)} />}
           {view === "history" && <HistoryView key={user?.uid ?? "guest"} ownerId={user?.uid} />}
           {view === "ranges" && <RangeCalculatorView />}
           {view === "progress" && <ProgressView key={user?.uid ?? "guest"} ownerId={user?.uid} />}

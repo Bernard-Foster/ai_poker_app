@@ -285,7 +285,7 @@ export class TournamentEngine {
     );
     if (!requested) throw new Error(`${action} is not currently legal.`);
     const actionAmount = action === "fold" || action === "check" ||
-      requested.minAmount === undefined
+      action === "call" || requested.minAmount === undefined
         ? undefined
         : Math.min(
             requested.maxAmount ?? requested.minAmount,
@@ -416,14 +416,24 @@ export class TournamentEngine {
   private legalActions() {
     if (!this.table.isHandInProgress() || !this.table.isBettingRoundInProgress()) return [];
     const legal = this.table.legalActions();
-    const stack = this.table.seats()[this.heroSeat]?.stack ?? 0;
+    const seats = this.table.seats() as Array<{
+      stack: number;
+      betSize: number;
+    } | null>;
+    const hero = seats[this.heroSeat];
+    const stack = hero?.stack ?? 0;
+    const amountToCall = hero ? Math.max(0,
+      Math.max(...seats.map((seat) => seat?.betSize ?? 0)) - hero.betSize,
+    ) : 0;
     return legal.actions
       .filter((type: TournamentAction) => stack > 0 ||
         type === "check" || type === "call")
       .map((type: TournamentAction) => ({
         type: type as TournamentAction,
-        minAmount: legal.chipRange?.min,
-        maxAmount: legal.chipRange?.max,
+        minAmount: type === "call" ? Math.min(stack, amountToCall) :
+          type === "bet" || type === "raise" ? legal.chipRange?.min : undefined,
+        maxAmount: type === "call" ? Math.min(stack, amountToCall) :
+          type === "bet" || type === "raise" ? legal.chipRange?.max : undefined,
       }));
   }
 
@@ -463,8 +473,15 @@ export class TournamentEngine {
     const seatState = table.seats()[seat];
     const holeCards = table.holeCards()[seat] ?? [];
     const board = table.communityCards();
+    const biggestBet = Math.max(
+      0,
+      ...table.seats().map((player) => player?.betSize ?? 0),
+    );
     const amountToCall = seatState
-      ? Math.max(0, legal.chipRange?.min ?? 0)
+      ? Math.max(0, Math.min(
+        seatState.stack,
+        biggestBet - seatState.betSize,
+      ))
       : 0;
     const collectedPot = table.pots().reduce((total, pot) => total + pot.size, 0);
     const currentBets = table.seats().reduce(

@@ -169,11 +169,13 @@ function weightedChoice(
 ) {
   const legal = new Set<PostflopBucket>(legalActions as PostflopBucket[]);
   const entries = Object.entries(weights).filter(([action, weight]) =>
-    legal.has(action as PostflopBucket) && (weight ?? 0) > 0,
+    legal.has(action as PostflopBucket) && (weight ?? 0) > 0 &&
+    !(legal.has("check") && action === "fold"),
   ) as Array<[PostflopBucket, number]>;
   const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
   if (total <= 0) return {
-    action: (legalActions[0] ?? "fold") as PostflopBucket,
+    action: legal.has("check") ? "check" :
+      (legalActions[0] ?? "fold") as PostflopBucket,
     weights: entries,
     total,
     randomUnit: 0,

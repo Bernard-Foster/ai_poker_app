@@ -313,6 +313,24 @@ export async function joinMultiplayerGame(
   });
 }
 
+/** Returns a room only when the authenticated player is already a member. */
+export async function getMultiplayerGame(
+  firestore: Firestore,
+  uid: string,
+  request: StartGameRequest,
+) {
+  const snapshot = await firestore.collection("games")
+    .doc(request.gameId).get();
+  if (!snapshot.exists) {
+    throw new HttpsError("not-found", "Game not found.");
+  }
+  const game = snapshot.data() as MultiplayerPublicGame;
+  if (!game.playerUids.includes(uid)) {
+    throw new HttpsError("permission-denied", "Player is not in this game.");
+  }
+  return game;
+}
+
 /** Starts a hand, deals private cards, posts blinds, and sets the turn. */
 export async function startMultiplayerGame(
   firestore: Firestore,

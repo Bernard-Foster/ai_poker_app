@@ -159,7 +159,7 @@ export class StructuredTournamentEngine {
     );
     if (!requested) throw new Error(`${action} is not currently legal.`);
     const actionAmount = action === "fold" || action === "check" ||
-      requested.minAmount === undefined ? undefined :
+      action === "call" || requested.minAmount === undefined ? undefined :
       Math.min(
         requested.maxAmount ?? requested.minAmount,
         Math.max(requested.minAmount, amount ?? requested.minAmount),
@@ -539,6 +539,14 @@ export class StructuredTournamentEngine {
       (total, player) => total + (player?.betSize ?? 0),
       0,
     );
+    const biggestBet = Math.max(
+      0,
+      ...table.seats().map((player) => player?.betSize ?? 0),
+    );
+    const amountToCall = seatState ? Math.max(
+      0,
+      Math.min(seatState.stack, biggestBet - seatState.betSize),
+    ) : 0;
     const street = table.roundOfBetting();
     const preflopRaises = (this.activeHistories.get(state.id)?.actions ?? []).filter(
       (action) => action.street === "preflop" &&
@@ -567,7 +575,7 @@ export class StructuredTournamentEngine {
         (total, pot) => total + pot.size,
         0,
       ) + currentBets,
-      amountToCall: seatState ? Math.max(0, legal.chipRange?.min ?? 0) : 0,
+      amountToCall,
       legalActions: legal.actions as BotLegalAction[],
       minimumBet: legal.chipRange?.min ?? table.forcedBets().bigBlind,
       maximumBet: legal.chipRange?.max ?? seatState?.stack ?? 0,
@@ -625,7 +633,7 @@ export class StructuredTournamentEngine {
     }
     table.actionTaken(decision.action, decision.amount);
     const executedAmount = decision.amount ?? (decision.action === "call"
-      ? Math.min(stackBefore, legal.chipRange?.min ?? 0)
+      ? amountToCall
       : null);
     const stackAfter = table.seats()[seat]?.stack ?? 0;
     const potAfter = this.livePot(state);
@@ -1072,14 +1080,24 @@ export class StructuredTournamentEngine {
     if (!state.table.isHandInProgress() ||
       !state.table.isBettingRoundInProgress()) return [];
     const legal = state.table.legalActions();
-    const stack = state.table.seats()[this.heroSeat]?.stack ?? 0;
+    const seats = state.table.seats() as Array<{
+      stack: number;
+      betSize: number;
+    } | null>;
+    const hero = seats[this.heroSeat];
+    const stack = hero?.stack ?? 0;
+    const amountToCall = hero ? Math.max(0,
+      Math.max(...seats.map((seat) => seat?.betSize ?? 0)) - hero.betSize,
+    ) : 0;
     return legal.actions
       .filter((type: TournamentAction) => stack > 0 ||
         type === "check" || type === "call")
       .map((type: TournamentAction) => ({
         type,
-        minAmount: legal.chipRange?.min,
-        maxAmount: legal.chipRange?.max,
+        minAmount: type === "call" ? Math.min(stack, amountToCall) :
+          type === "bet" || type === "raise" ? legal.chipRange?.min : undefined,
+        maxAmount: type === "call" ? Math.min(stack, amountToCall) :
+          type === "bet" || type === "raise" ? legal.chipRange?.max : undefined,
       }));
   }
 

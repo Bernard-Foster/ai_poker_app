@@ -4,6 +4,7 @@ import {getFirestore} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 import {
   createMultiplayerGame,
+  getMultiplayerGame,
   joinMultiplayerGame,
   startMultiplayerGame,
   submitMultiplayerMove,
@@ -33,6 +34,13 @@ async function run() {
     displayName: "Guest",
   });
   assert.equal(joined.players.length, 2);
+  const restored = await getMultiplayerGame(firestore, "guest", {gameId});
+  assert.equal(restored.gameId, gameId);
+  await assert.rejects(
+    getMultiplayerGame(firestore, "outsider", {gameId}),
+    (error: unknown) =>
+      error instanceof HttpsError && error.code === "permission-denied",
+  );
 
   const running = await startMultiplayerGame(firestore, "host", {gameId});
   assert.equal(running.status, "running");

@@ -5,6 +5,7 @@ import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {explainHand} from "./coach";
 import {
   createMultiplayerGame,
+  getMultiplayerGame,
   joinMultiplayerGame,
   startMultiplayerGame as startMultiplayerGameCore,
   submitMultiplayerMove as submitMultiplayerMoveCore,
@@ -49,6 +50,20 @@ export const joinMultiplayerSession = onCall({
     throw new HttpsError("invalid-argument", "Invalid join request.");
   }
   return joinMultiplayerGame(
+    firestore,
+    requireUid(request.auth),
+    request.data,
+  );
+});
+
+export const getMultiplayerSession = onCall({
+  region: "us-central1",
+  maxInstances: 20,
+}, async (request) => {
+  if (!validateStartGameRequest(request.data)) {
+    throw new HttpsError("invalid-argument", "Invalid session request.");
+  }
+  return getMultiplayerGame(
     firestore,
     requireUid(request.auth),
     request.data,

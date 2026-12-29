@@ -152,10 +152,18 @@ function weightedChoice(
 ) {
   const legal = new Set<RangeBucket>(legalActions as RangeBucket[]);
   const entries = Object.entries(weights).filter(([action, weight]) =>
-    legal.has(action as RangeBucket) && (weight ?? 0) > 0,
+    legal.has(action as RangeBucket) && (weight ?? 0) > 0 &&
+    !(legal.has("check") && action === "fold"),
   ) as Array<[RangeBucket, number]>;
   const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
-  if (total <= 0) return { action: (legalActions[0] ?? "fold") as RangeBucket, weights: entries, total, randomUnit: 0, roll: 0 };
+  if (total <= 0) return {
+    action: legal.has("check") ? "check" :
+      (legalActions[0] ?? "fold") as RangeBucket,
+    weights: entries,
+    total,
+    randomUnit: 0,
+    roll: 0,
+  };
   const randomUnit = random();
   let roll = randomUnit * total;
   for (const [action, weight] of entries) {

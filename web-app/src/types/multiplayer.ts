@@ -21,6 +21,15 @@ export type MultiplayerPublicPlayer = {
   botTemplateId?: string;
 };
 
+export type MultiplayerPrivatePlayer = {
+  schemaVersion: number;
+  gameId: string;
+  uid: string;
+  handNumber: number;
+  holeCards: PublicCard[];
+  updatedAt: string;
+};
+
 export type MultiplayerActionRecord = {
   schemaVersion: number;
   actionId: string;

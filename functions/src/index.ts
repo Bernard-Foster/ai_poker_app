@@ -1,39 +1,87 @@
-import { GameDocument, MoveRequest, MoveResult } from \"../../../web-app/src/types/game\";
-import { applyAction } from \"./lib/game-logic\";
+/* eslint-disable valid-jsdoc */
+import {getApps, initializeApp} from "firebase-admin/app";
+import {getFirestore} from "firebase-admin/firestore";
+import {HttpsError, onCall} from "firebase-functions/v2/https";
+import {explainHand} from "./coach";
+import {
+  createMultiplayerGame,
+  joinMultiplayerGame,
+  startMultiplayerGame as startMultiplayerGameCore,
+  submitMultiplayerMove as submitMultiplayerMoveCore,
+} from "./lib/multiplayer-game";
+import {
+  validateCreateGameRequest,
+  validateJoinGameRequest,
+  validateStartGameRequest,
+  validateSubmitMoveRequest,
+} from "./lib/multiplayer-schema";
 
-/**
- * The primary entry point for handling a player move in a running game.
- * This function is designed to be used within a transactional cloud function environment.
- * @param currentDoc The authoritative state before the move.
- * @param request The move request from the client.
- * @returns The result containing the new state or a validation error.
- */
-export const makeMove = (currentDoc: GameDocument, request: MoveRequest): MoveResult => {
-    // 1. Validation step (A complete solution would use a separate validator)
-    // if (!validateMoveRequest(currentDoc, request)) {
-    //     return { success: false, newGameDocument: currentDoc, message: "Pre-check failed." };
-    // }
+if (getApps().length === 0) initializeApp();
+const firestore = getFirestore();
 
-    try {
-        // 2. State Transition
-        const newGameDocument = applyAction(currentDoc, {
-            sequence: currentDoc.history.length + 1, // Assume sequential action logging
-            street: currentDoc.currentStreet,
-            type: request.action,
-            seat: currentDoc.players.findIndex(p => p.playerId === request.playerId),
-            player: request.playerId,
-            amount: request.amount,
-            potBefore: currentDoc.potSize,
-            timestamp: Date.now(),
-            diagnosis: {}, // Placeholder
-        });
+/** @return {string} Authenticated caller UID. */
+function requireUid(auth: {uid?: string} | undefined) {
+  if (!auth?.uid) {
+    throw new HttpsError("unauthenticated", "Sign in to access multiplayer.");
+  }
+  return auth.uid;
+}
 
-        return { success: true, newGameDocument: newGameDocument, message: \"Action committed successfully.\" };
+export const createMultiplayerSession = onCall({
+  region: "us-central1",
+  maxInstances: 20,
+}, async (request) => {
+  if (!validateCreateGameRequest(request.data)) {
+    throw new HttpsError("invalid-argument", "Invalid game configuration.");
+  }
+  return createMultiplayerGame(
+    firestore,
+    requireUid(request.auth),
+    request.data,
+  );
+});
 
-    } catch (e) {
-        // 3. Error Handling
-        const error = e instanceof Error ? e.message : \"Unknown error during state transition.\";
-        return { success: false, newGameDocument: currentDoc, message: \`ERROR: \${error}\` };
-    }
-};
+export const joinMultiplayerSession = onCall({
+  region: "us-central1",
+  maxInstances: 20,
+}, async (request) => {
+  if (!validateJoinGameRequest(request.data)) {
+    throw new HttpsError("invalid-argument", "Invalid join request.");
+  }
+  return joinMultiplayerGame(
+    firestore,
+    requireUid(request.auth),
+    request.data,
+  );
+});
+
+export const startMultiplayerSession = onCall({
+  region: "us-central1",
+  maxInstances: 20,
+}, async (request) => {
+  if (!validateStartGameRequest(request.data)) {
+    throw new HttpsError("invalid-argument", "Invalid start request.");
+  }
+  return startMultiplayerGameCore(
+    firestore,
+    requireUid(request.auth),
+    request.data,
+  );
+});
+
+export const submitMultiplayerMove = onCall({
+  region: "us-central1",
+  maxInstances: 20,
+}, async (request) => {
+  if (!validateSubmitMoveRequest(request.data)) {
+    throw new HttpsError("invalid-argument", "Invalid multiplayer action.");
+  }
+  return submitMultiplayerMoveCore(
+    firestore,
+    requireUid(request.auth),
+    request.data,
+  );
+});
+
+export {explainHand};
 

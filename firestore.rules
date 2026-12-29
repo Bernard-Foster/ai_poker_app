@@ -1,5 +1,32 @@
 rules_version = '2';
 
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// games/{gameId}
+// - schemaVersion: number
+// - hostUid: string
+// - playerUids: list<string>
+// - status: waiting | running | complete
+// - revision: nonnegative integer
+// - players/current action/public board state: list/map
+// - Server-only: clients cannot create, update, or delete.
+//
+// games/{gameId}/privatePlayers/{uid}
+// - schemaVersion: number
+// - gameId: string
+// - uid: string
+// - handNumber: number
+// - holeCards: list
+// - Server-only writes; readable only by the matching authenticated UID.
+//
+// games/{gameId}/actions/{actionId}
+// - Server-written append-only multiplayer audit record.
+// - Readable by game members; clients cannot write.
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -8,6 +35,29 @@ service cloud.firestore {
 
     function owns(userId) {
       return signedIn() && request.auth.uid == userId;
+    }
+
+    function isGameMember(gameId) {
+      return signedIn() &&
+        request.auth.uid in
+          get(/databases/$(database)/documents/games/$(gameId)).data.playerUids;
+    }
+
+    match /games/{gameId} {
+      allow read: if isGameMember(gameId);
+      allow create, update, delete: if false;
+
+      match /privatePlayers/{playerUid} {
+        allow read: if signedIn() &&
+          request.auth.uid == playerUid &&
+          isGameMember(gameId);
+        allow create, update, delete: if false;
+      }
+
+      match /actions/{actionId} {
+        allow read: if isGameMember(gameId);
+        allow create, update, delete: if false;
+      }
     }
 
     match /lessons/{lessonId} {

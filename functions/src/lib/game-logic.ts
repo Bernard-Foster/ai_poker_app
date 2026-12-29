@@ -1,59 +1,37 @@
-import { GameDocument, GameAction, PlayerState } from \"../../../web-app/src/types/game\";
+/* eslint-disable valid-jsdoc */
+import {
+  MultiplayerPublicGame,
+  MultiplayerPublicPlayer,
+} from "./multiplayer-schema";
+
+/** Raised when a public multiplayer state cannot be advanced. */
+export class MultiplayerStateError extends Error {}
 
 /**
- * Applies a single GameAction to a GameDocument, resulting in a new state.
- * This is the heart of the state machine.
- *
- * @param currentDoc The current, authoritative game state.
- * @param action The action to be processed.
- * @returns The new GameDocument state.
+ * Finds the next seated player who can still act.
+ * @return {string | null} Next player UID or no active player.
  */
-export function applyAction(currentDoc: GameDocument, action: GameAction): GameDocument {
-    // Create a deep copy to ensure immutability of the original state
-    const nextDoc = JSON.parse(JSON.stringify(currentDoc));
-    const nextPlayer = nextDoc.players.find(p => p.playerId === action.player);
-
-    // Basic integrity checks
-    if (!nextPlayer) {
-        throw new Error(\`Player ID \${action.player} not found in GameDocument.\`);
-    }
-
-    if (action.type === 'RAISE' || action.type === 'BET') {
-        // Logic for raising/betting:
-        // 1. Validate the amount (e.g., must be at least the minimum raise size).
-        // 2. Update the player's current bet amount.
-        // 3. Update the global potSize.
-        
-        // Placeholder implementation: just log the change
-        console.log(\`\${action.player} raised/bet \${action.amount} chips.\`);
-
-    } else if (action.type === 'CALL') {
-        // Logic for calling:
-        // 1. Update the player's bet to match the current required amount.
-        // 2. Update the global potSize.
-    }
-    
-    // A real implementation would involve complex betting round tracking and
-    // turn sequencing (preflop, flop, turn, river betting structures).
-
-    // Record the action in the history array
-    nextDoc.history.push(action);
-
-    // Check for game end conditions (simplified check)
-    if (action.type === 'SHOWDOWN') {
-        nextDoc.isGameOver = true;
-        nextDoc.status = 'FINISHED';
-    }
-
-    return nextDoc;
+export function nextActivePlayer(
+  players: MultiplayerPublicPlayer[],
+  actingSeat: number,
+) {
+  const ordered = [...players].sort((left, right) => left.seat - right.seat);
+  for (let offset = 1; offset <= ordered.length; offset += 1) {
+    const candidate = ordered[(actingSeat + offset) % ordered.length];
+    if (!candidate.folded && !candidate.allIn) return candidate.uid;
+  }
+  return null;
 }
 
-/**
- * Helper function to determine the current player based on the action sequence.
- * (Simplified: assumes a sequential player rotation)
- */
-export function getCurrentPlayer(currentDoc: GameDocument, actionIndex: number): PlayerState {
-    // In a real game, this would involve tracking active/folded players 
-    // and comparing to the action log.
-    return currentDoc.players[actionIndex % currentDoc.players.length];
+/** Verifies the minimum state required to submit a move. */
+export function assertRunnableState(game: MultiplayerPublicGame) {
+  if (game.status !== "running") {
+    throw new MultiplayerStateError("Game is not running.");
+  }
+  if (!game.currentPlayerUid) {
+    throw new MultiplayerStateError("No player is scheduled to act.");
+  }
+  if (game.revision < 0) {
+    throw new MultiplayerStateError("Game revision is invalid.");
+  }
 }

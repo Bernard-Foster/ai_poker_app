@@ -1,10 +1,20 @@
 "use client";
 
-import { Copy, DoorOpen, LogIn, Play, Plus, Send, Users } from "lucide-react";
+import {
+  Copy,
+  DoorOpen,
+  Download,
+  LogIn,
+  Play,
+  Plus,
+  Send,
+  Users,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import {
   createMultiplayerSession,
+  getMultiplayerActions,
   getMultiplayerSession,
   joinMultiplayerSession,
   startMultiplayerSession,
@@ -12,7 +22,9 @@ import {
   subscribeMultiplayerCards,
   subscribeMultiplayerGame,
 } from "@/client/gameClient";
+import { createMultiplayerHandExport } from "@/lib/multiplayer/export";
 import type {
+  MultiplayerActionRecord,
   MultiplayerActionType,
   MultiplayerPrivatePlayer,
   MultiplayerPublicGame,
@@ -55,6 +67,8 @@ export function MultiplayerView({ onSignIn }: { onSignIn: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
+  const [completedActions, setCompletedActions] =
+    useState<MultiplayerActionRecord[] | null>(null);
 
   useEffect(() => {
     const sharedGame = new URLSearchParams(window.location.search).get("game");
@@ -112,6 +126,21 @@ export function MultiplayerView({ onSignIn }: { onSignIn: () => void }) {
       unsubscribeCards();
     };
   }, [activeGameId, user]);
+
+  useEffect(() => {
+    if (!game || game.status !== "complete") return;
+    let cancelled = false;
+    void getMultiplayerActions(game.gameId, game.handNumber)
+      .then((actions) => {
+        if (!cancelled) setCompletedActions(actions);
+      })
+      .catch((actionError) => {
+        if (!cancelled) setError(friendlyError(actionError));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [game]);
 
   const isHost = Boolean(user && game?.hostUid === user.uid);
   const isTurn = Boolean(user && game?.currentPlayerUid === user.uid);
@@ -195,6 +224,7 @@ export function MultiplayerView({ onSignIn }: { onSignIn: () => void }) {
     window.sessionStorage.removeItem("riverlab-multiplayer-game");
     setGame(null);
     setPrivatePlayer(null);
+    setCompletedActions(null);
     setGameId("");
     setAmount("");
     setError(null);
@@ -213,6 +243,29 @@ export function MultiplayerView({ onSignIn }: { onSignIn: () => void }) {
       setError(friendlyError(requestError));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const exportHand = () => {
+    if (!game || !user || !privatePlayer || !completedActions) return;
+    setError(null);
+    try {
+      const exported = createMultiplayerHandExport({
+        game,
+        actions: completedActions,
+        viewerUid: user.uid,
+        privatePlayer,
+      });
+      const url = URL.createObjectURL(new Blob([exported.text], {
+        type: "text/plain;charset=utf-8",
+      }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = exported.filename;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (exportError) {
+      setError(friendlyError(exportError));
     }
   };
 
@@ -407,7 +460,24 @@ export function MultiplayerView({ onSignIn }: { onSignIn: () => void }) {
           )}
 
           {game.status === "complete" && (
-            <p className="multiplayer-complete">Hand complete. This MVP keeps the finished state visible for review.</p>
+            <div className="multiplayer-complete">
+              <p>Hand complete. Review the result or export it to RiverLab history.</p>
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={
+                  !game.handResult ||
+                  !completedActions ||
+                  !privatePlayer
+                }
+                onClick={exportHand}
+              >
+                <Download size={15} />
+                {!game.handResult
+                  ? "Export unavailable"
+                  : completedActions ? "Export .txt" : "Preparing export"}
+              </button>
+            </div>
           )}
         </section>
       )}

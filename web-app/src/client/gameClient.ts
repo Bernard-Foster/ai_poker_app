@@ -1,10 +1,19 @@
 import {connectFunctionsEmulator, getFunctions, httpsCallable} from "firebase/functions";
-import {connectFirestoreEmulator, doc, onSnapshot} from "firebase/firestore";
+import {
+  collection,
+  connectFirestoreEmulator,
+  doc,
+  getDocs,
+  onSnapshot,
+  orderBy,
+  query,
+} from "firebase/firestore";
 import {getFirestore} from "firebase/firestore";
 import {firebaseApp, useFirebaseEmulators} from "@/lib/firebase/client";
 import type {
   CreateGameRequest,
   JoinGameRequest,
+  MultiplayerActionRecord,
   MultiplayerPrivatePlayer,
   MultiplayerPublicGame,
   StartGameRequest,
@@ -74,6 +83,19 @@ export function subscribeMultiplayerGame(
       listener(snapshot.data() as MultiplayerPublicGame);
     }
   }, onError);
+}
+
+export async function getMultiplayerActions(
+  gameId: string,
+  handNumber: number,
+) {
+  const snapshot = await getDocs(query(
+    collection(firestore, "games", gameId, "actions"),
+    orderBy("sequence", "asc"),
+  ));
+  return snapshot.docs
+    .map((action) => action.data() as MultiplayerActionRecord)
+    .filter((action) => action.handNumber === handNumber);
 }
 
 export function subscribeMultiplayerCards(

@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { parseRiverLabHistory } from "@/lib/tournament/history-parser";
 
 const baseUrl = "http://localhost:3001";
 
@@ -57,6 +59,22 @@ test("two authenticated clients complete a private-card hand", async ({
   await expect(guest.locator(".status-pill--complete")).toBeVisible();
   await expect(host.getByText("Hand complete.", { exact: false })).toBeVisible();
   await expect(guest.getByText("Hand complete.", { exact: false })).toBeVisible();
+
+  const downloadPromise = host.waitForEvent("download");
+  await host.getByRole("button", { name: "Export .txt" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(
+    /^riverlab-multiplayer-1-.+\.txt$/,
+  );
+  const downloadPath = await download.path();
+  expect(downloadPath).not.toBeNull();
+  const text = await readFile(downloadPath!, "utf8");
+  const parsed = parseRiverLabHistory(text);
+  expect(parsed.errors).toEqual([]);
+  expect(parsed.hands).toHaveLength(1);
+  expect(parsed.hands[0].finalBoard).toHaveLength(3);
+  expect(parsed.hands[0].winners).toHaveLength(1);
+  expect(parsed.hands[0].winners[0].amountWon).toBe(200);
 
   await hostContext.close();
   await guestContext.close();

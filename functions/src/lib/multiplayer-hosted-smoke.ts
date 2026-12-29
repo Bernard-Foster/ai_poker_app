@@ -113,6 +113,9 @@ async function run() {
       {gameId},
     );
     assert.equal(game.status, "running");
+    assert.equal(game.players[0].startingHandStack, 10_000);
+    assert(game.handStartedAt?.endsWith("Z"));
+    assert.equal(game.handResult, null);
     const ownCards = await readDocument(
       `games/${gameId}/privatePlayers/${host.uid}`,
       host.token,
@@ -138,6 +141,18 @@ async function run() {
     assert.equal(game.status, "complete");
     assert.equal(game.currentPlayerUid, null);
     assert.equal(game.pot, 0);
+    assert(game.handCompletedAt?.endsWith("Z"));
+    assert.equal(game.handResult?.reason, "folded");
+    assert.equal(game.handResult?.winners.length, 1);
+    assert.deepEqual(game.handResult?.revealedCards, {});
+    const actionSnapshot = await getFirestore().collection("games").doc(gameId)
+      .collection("actions").orderBy("sequence", "asc").get();
+    assert.equal(actionSnapshot.docs.length, 2);
+    assert.equal(actionSnapshot.docs[0].data().boardTransitions.length, 1);
+    assert.equal(
+      actionSnapshot.docs[0].data().boardTransitions[0].street,
+      "flop",
+    );
     console.log("hosted multiplayer smoke passed");
   } finally {
     if (gameId) {

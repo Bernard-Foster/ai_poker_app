@@ -48,6 +48,10 @@ async function run() {
   assert.equal(running.currentPlayerUid, "host");
   const host = running.players.find((player) => player.uid === "host");
   assert.equal(host?.stack, 950);
+  assert.equal(host?.startingHandStack, 1_000);
+  assert(running.handStartedAt?.endsWith("Z"));
+  assert.equal(running.handCompletedAt, null);
+  assert.equal(running.handResult, null);
 
   const hostPrivate = await readPrivate("host");
   const guestPrivate = await readPrivate("guest");
@@ -66,6 +70,11 @@ async function run() {
   });
   assert.equal(flop.street, "flop");
   assert.equal(flop.board.length, 3);
+  assert.equal(flop.lastAction?.boardAfter.length, 3);
+  assert.equal(flop.lastAction?.boardTransitions.length, 1);
+  assert.equal(flop.lastAction?.boardTransitions[0].street, "flop");
+  assert.equal(flop.lastAction?.boardTransitions[0].board.length, 3);
+  assert.equal(flop.lastAction?.streetAfter, "flop");
   assert.equal(flop.currentPlayerUid, "guest");
   const afterGuestCheck = await submitMultiplayerMove(firestore, "guest", {
     gameId,
@@ -91,6 +100,12 @@ async function run() {
   assert.equal(complete.status, "complete");
   assert.equal(complete.currentPlayerUid, null);
   assert.equal(complete.pot, 0);
+  assert(complete.handCompletedAt?.endsWith("Z"));
+  assert.equal(complete.handResult?.reason, "folded");
+  assert.equal(complete.handResult?.totalPot, 200);
+  assert.equal(complete.handResult?.winners[0].uid, "guest");
+  assert.equal(complete.handResult?.winners[0].amountWon, 200);
+  assert.deepEqual(complete.handResult?.revealedCards, {});
 
   const showdownWaiting = await createMultiplayerGame(firestore, "show-host", {
     displayName: "Showdown Host",
@@ -129,6 +144,19 @@ async function run() {
   assert.equal(showdown.status, "complete");
   assert.equal(showdown.board.length, 5);
   assert.equal(showdown.pot, 0);
+  assert.equal(showdown.handResult?.reason, "showdown");
+  assert.equal(showdown.handResult?.totalPot, 200);
+  assert.equal(
+    showdown.handResult?.winners.reduce(
+      (total, winner) => total + winner.amountWon,
+      0,
+    ),
+    200,
+  );
+  assert.equal(
+    Object.keys(showdown.handResult?.revealedCards ?? {}).length,
+    2,
+  );
   assert.equal(
     showdown.players.reduce((total, player) => total + player.stack, 0),
     2_000,

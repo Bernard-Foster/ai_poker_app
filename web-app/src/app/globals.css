@@ -767,8 +767,16 @@ a:focus-visible {
 }
 
 .multiplayer-complete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   padding: 18px 22px;
   border-top: 1px solid var(--line);
+}
+
+.multiplayer-complete p {
+  margin: 0;
 }
 
 .multiplayer-error {

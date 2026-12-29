@@ -14,6 +14,7 @@ export type MultiplayerPublicPlayer = {
   seat: number;
   displayName: string;
   stack: number;
+  startingHandStack: number;
   streetContribution: number;
   handContribution: number;
   folded: boolean;
@@ -44,6 +45,12 @@ export type MultiplayerActionRecord = {
   potBefore: number;
   stackBefore: number;
   stackAfter: number;
+  boardAfter: PublicCard[];
+  boardTransitions: Array<{
+    street: "flop" | "turn" | "river";
+    board: PublicCard[];
+  }>;
+  streetAfter: MultiplayerStreet;
   createdAt: string;
 };
 
@@ -67,6 +74,19 @@ export type MultiplayerPublicGame = {
   legalActions: MultiplayerLegalAction[];
   players: MultiplayerPublicPlayer[];
   lastAction: MultiplayerActionRecord | null;
+  handStartedAt: string | null;
+  handCompletedAt: string | null;
+  handResult: {
+    reason: "folded" | "showdown";
+    totalPot: number;
+    winners: Array<{
+      uid: string;
+      seat: number;
+      displayName: string;
+      amountWon: number;
+    }>;
+    revealedCards: Record<string, PublicCard[]>;
+  } | null;
   createdAt: string;
   updatedAt: string;
 };

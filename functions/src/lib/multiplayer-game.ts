@@ -59,6 +59,7 @@ function publicPlayer(
     displayName,
     seat,
     stack,
+    startingHandStack: stack,
     streetContribution: 0,
     handContribution: 0,
     folded: false,
@@ -235,6 +236,9 @@ export async function createMultiplayerGame(
     legalActions: [],
     players: [player],
     lastAction: null,
+    handStartedAt: null,
+    handCompletedAt: null,
+    handResult: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -380,6 +384,7 @@ export async function startMultiplayerGame(
       return {
         ...player,
         stack: Math.max(0, player.stack - contribution),
+        startingHandStack: player.stack,
         streetContribution: contribution,
         handContribution: contribution,
         folded: false,
@@ -406,6 +411,9 @@ export async function startMultiplayerGame(
       )?.uid ?? null,
       players,
       lastAction: null,
+      handStartedAt: now,
+      handCompletedAt: null,
+      handResult: null,
       updatedAt: now,
     };
     const actor = updated.players.find((player) =>
@@ -424,6 +432,9 @@ export async function startMultiplayerGame(
       legalActions: updated.legalActions,
       players: updated.players,
       lastAction: updated.lastAction,
+      handStartedAt: updated.handStartedAt,
+      handCompletedAt: updated.handCompletedAt,
+      handResult: updated.handResult,
       updatedAt: updated.updatedAt,
       serverUpdatedAt: FieldValue.serverTimestamp(),
     });
@@ -547,6 +558,9 @@ export async function submitMultiplayerMove(
       potBefore: game.pot,
       stackBefore: actor.stack,
       stackAfter: actor.stack - requiredContribution,
+      boardAfter: [],
+      boardTransitions: [],
+      streetAfter: game.street,
       createdAt: now,
     };
     let players = game.players.map((player) => player.uid === uid ? {
@@ -584,18 +598,33 @@ export async function submitMultiplayerMove(
     let status: MultiplayerPublicGame["status"] = game.status;
     let currentPlayerUid: string | null = nextActivePlayer(players, actor.seat);
     let legalActions: MultiplayerLegalAction[] = [];
+    let handResult: MultiplayerPublicGame["handResult"] = null;
+    let handCompletedAt: string | null = null;
 
     const contenders = players.filter((player) => !player.folded);
     if (contenders.length === 1) {
       const winner = contenders[0];
+      const completedPot = pot;
       players = players.map((player) => player.uid === winner.uid ? {
         ...player,
-        stack: player.stack + pot,
+        stack: player.stack + completedPot,
       } : player);
       pot = 0;
       status = "complete";
       street = "complete";
       currentPlayerUid = null;
+      handCompletedAt = now;
+      handResult = {
+        reason: "folded",
+        totalPot: completedPot,
+        winners: [{
+          uid: winner.uid,
+          seat: winner.seat,
+          displayName: winner.displayName,
+          amountWon: completedPot,
+        }],
+        revealedCards: {},
+      };
     } else {
       const maximumContribution = Math.max(
         ...players.map((player) => player.streetContribution),
@@ -616,21 +645,47 @@ export async function submitMultiplayerMove(
                 gameRef.collection("privatePlayers").doc(player.uid),
               );
             const privateSnapshots = await transaction.getAll(...showdownRefs);
-            const ranked = privateSnapshots.map((privateSnapshot) => {
+            const privateCards = privateSnapshots.map((privateSnapshot) => {
               const privateData = privateSnapshot.data() as {
                 uid: string;
                 holeCards: PublicCard[];
               };
-              return {
-                uid: privateData.uid,
-                hand: evaluateCards(privateData.holeCards, board),
-              };
+              return privateData;
             });
+            const ranked = privateCards.map((privateData) => ({
+              uid: privateData.uid,
+              hand: evaluateCards(privateData.holeCards, board),
+            }));
+            const completedPot = pot;
+            const beforeAward = new Map(
+              players.map((player) => [player.uid, player.stack]),
+            );
             players = awardShowdownPots(
               players,
               ranked,
               game.buttonSeat ?? 0,
             );
+            handCompletedAt = now;
+            handResult = {
+              reason: "showdown",
+              totalPot: completedPot,
+              winners: players.flatMap((player) => {
+                const amountWon = player.stack -
+                  (beforeAward.get(player.uid) ?? player.stack);
+                return amountWon > 0 ? [{
+                  uid: player.uid,
+                  seat: player.seat,
+                  displayName: player.displayName,
+                  amountWon,
+                }] : [];
+              }),
+              revealedCards: Object.fromEntries(
+                privateCards.map((privateData) => [
+                  privateData.uid,
+                  privateData.holeCards,
+                ]),
+              ),
+            };
             pot = 0;
             status = "complete";
             street = "complete";
@@ -640,6 +695,12 @@ export async function submitMultiplayerMove(
             street = nextStreet(street);
             const drawCount = street === "flop" ? 3 : 1;
             board = [...board, ...deck.splice(-drawCount)];
+            if (street === "flop" || street === "turn" || street === "river") {
+              action.boardTransitions.push({
+                street,
+                board: [...board],
+              });
+            }
             players = players.map((player) => ({
               ...player,
               streetContribution: 0,
@@ -667,6 +728,8 @@ export async function submitMultiplayerMove(
           legalActionsFor(nextState, nextActor, actedPlayerUids) : [];
       }
     }
+    action.boardAfter = [...board];
+    action.streetAfter = street;
     const updated: MultiplayerPublicGame = {
       ...game,
       status,
@@ -679,6 +742,8 @@ export async function submitMultiplayerMove(
       currentPlayerUid,
       legalActions,
       lastAction: action,
+      handCompletedAt,
+      handResult,
       updatedAt: now,
     };
     transaction.update(gameRef, {
@@ -692,6 +757,8 @@ export async function submitMultiplayerMove(
       currentPlayerUid: updated.currentPlayerUid,
       legalActions: updated.legalActions,
       lastAction: updated.lastAction,
+      handCompletedAt: updated.handCompletedAt,
+      handResult: updated.handResult,
       updatedAt: updated.updatedAt,
       serverUpdatedAt: FieldValue.serverTimestamp(),
     });

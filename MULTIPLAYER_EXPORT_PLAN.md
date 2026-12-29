@@ -1,5 +1,20 @@
 # Multiplayer RiverLab Hand Export Plan
 
+## Implementation Status
+
+Implemented and validated on 2026-12-29.
+
+- Authoritative start/completion metadata and exact winner awards are stored.
+- Showdown cards are revealed publicly only for showdown contenders.
+- Every action stores its post-action board/street and exact board transitions.
+- Completed room action history is loaded in stable sequence order.
+- `createMultiplayerHandExport` generates the existing RiverLab history format.
+- Export text is parsed back and converted through the Import History review path
+  before download.
+- Completed rooms expose an Export `.txt` button; legacy rooms are non-exportable.
+- Firestore emulator, converter smoke, two-client Playwright download, hosted
+  two-account smoke, Functions build, and Next production build pass.
+
 ## Goal
 
 Export a completed multiplayer hand as a RiverLab `.txt` file that the existing

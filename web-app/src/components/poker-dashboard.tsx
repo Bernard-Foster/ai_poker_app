@@ -101,6 +101,30 @@ async function tournamentResponseBody(response: Response) {
   }
 }
 
+async function fetchTournamentHistory(tournamentId: string) {
+  const response = await fetch(`/api/tournament?tournamentId=${encodeURIComponent(tournamentId)}&history=true`, {
+    cache: "no-store",
+  });
+  const body = await tournamentResponseBody(response);
+  if (!response.ok) {
+    throw new Error(String(body.message ?? body.error ?? "Unable to load tournament history."));
+  }
+  if (!Array.isArray(body.history)) {
+    throw new Error("Tournament server returned invalid hand history.");
+  }
+  return body.history as TournamentHandHistory[];
+}
+
+function downloadTournamentHistory(hands: TournamentHandHistory[], filename: string) {
+  const text = hands.map(tournamentHistoryToText).join("\n\n");
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 const navItems: NavItem[] = [
   { id: "review", label: "Hand Review", icon: BookOpen },
   { id: "dojo", label: "Dojo", icon: Sparkles },
@@ -1288,6 +1312,7 @@ function TournamentView() {
     (preset) => preset.id === "classic-24",
   ) ?? tournamentPresets[0];
   const [selectedPresetId, setSelectedPresetId] = useState(defaultPreset.id);
+  const [startingStackBb, setStartingStackBb] = useState("100");
   const [botMix, setBotMix] = useState<Record<string, number>>(
     Object.fromEntries(defaultPreset.botMix.map((entry) => [
       entry.templateId,
@@ -1297,11 +1322,18 @@ function TournamentView() {
   const [run, setRun] = useState<TournamentSnapshot | null>(null);
   const [tournamentBusy, setTournamentBusy] = useState(false);
   const [tournamentError, setTournamentError] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [handHistory, setHandHistory] = useState<TournamentHandHistory[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [exportingHistory, setExportingHistory] = useState(false);
+  const [betAmount, setBetAmount] = useState<number | null>(null);
   const liveTableRef = useRef<HTMLElement>(null);
   const selectedPreset = tournamentPresets.find(
     (preset) => preset.id === selectedPresetId,
   ) ?? defaultPreset;
+  const stackBb = Number(startingStackBb);
+  const stackIsValid = startingStackBb !== "" && Number.isInteger(stackBb)
+    && stackBb >= 1 && stackBb <= 1_000;
   const botMixEntries = Object.entries(botMix).map(([templateId, percentage]) => ({
     templateId,
     percentage,
@@ -1325,12 +1357,18 @@ function TournamentView() {
     setBotMix((current) => ({ ...current, [templateId]: percentage }));
   };
   const startTournament = async () => {
+    if (!stackIsValid) {
+      setTournamentError("Starting stack must be a whole number between 1 and 1,000 BB.");
+      return;
+    }
     if (Math.abs(botMixTotal - 100) > 0.001) {
       setTournamentError("Bot mix must total 100%.");
       return;
     }
     setTournamentBusy(true);
     setTournamentError(null);
+    setConnectionError(null);
+    setHistoryError(null);
     setHandHistory([]);
     try {
       const response = await fetch("/api/tournament", {
@@ -1338,7 +1376,8 @@ function TournamentView() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "start",
-          startingStackBb: 25,
+          startingStackBb: stackBb,
+          startingStackBbOverride: stackBb,
           levelMinutes: selectedPreset.levels[0].durationMinutes,
           templateId: defaultBotTemplate.id,
           presetId: selectedPreset.id,
@@ -1348,6 +1387,7 @@ function TournamentView() {
       const body = await tournamentResponseBody(response);
       if (!response.ok) throw new Error(String(body.message ?? body.error ?? "Tournament failed to start."));
       setRun(body.tournament as TournamentSnapshot);
+      setBetAmount(null);
     } catch (error) {
       setTournamentError(error instanceof Error ? error.message : "Tournament failed to start.");
     } finally {
@@ -1366,11 +1406,13 @@ function TournamentView() {
           tournamentId: run.id,
           pokerAction: action,
           amount,
+          expectedRevision: run.revision,
         }),
       });
       const body = await tournamentResponseBody(response);
       if (!response.ok) throw new Error(String(body.message ?? body.error ?? "Tournament action failed."));
       setRun(body.tournament as TournamentSnapshot);
+      setBetAmount(null);
       setTournamentError(null);
     } catch (error) {
       setTournamentError(error instanceof Error ? error.message : "Tournament action failed.");
@@ -1385,7 +1427,7 @@ function TournamentView() {
       const response = await fetch("/api/tournament", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "next-hand", tournamentId: run.id }),
+        body: JSON.stringify({ action: "next-hand", tournamentId: run.id, expectedRevision: run.revision }),
       });
       const body = await tournamentResponseBody(response);
       if (!response.ok) throw new Error(String(body.message ?? body.error ?? "Could not deal the next hand."));
@@ -1424,52 +1466,81 @@ function TournamentView() {
   }, [tournamentId]);
   useEffect(() => {
     if (!tournamentId || handHistoryCount === 0) return;
-    void fetch(`/api/tournament?tournamentId=${tournamentId}&history=true`, {
-      cache: "no-store",
-    })
-      .then(async (response) => {
-        const body = await tournamentResponseBody(response);
-        if (!response.ok) return;
-        const histories = Array.isArray(body.history)
-          ? body.history as TournamentHandHistory[] : [];
+    let cancelled = false;
+    void fetchTournamentHistory(tournamentId)
+      .then((histories) => {
+        if (cancelled) return;
         setHandHistory(histories);
+        setHistoryError(null);
         void saveTournamentHistory(histories, user?.uid);
       })
-      .catch(() => null);
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setHistoryError(error instanceof Error ? error.message : "Unable to load tournament history.");
+        }
+      });
+    return () => { cancelled = true; };
   }, [tournamentId, handHistoryCount, user?.uid]);
   useEffect(() => {
     if (!tournamentId || tournamentStatus === "complete") return;
+    let seconds = 0;
+    let cancelled = false;
     const timer = window.setInterval(() => {
+      setRun((current) => current?.id === tournamentId ? {
+        ...current,
+        levelSecondsRemaining: Math.max(0, current.levelSecondsRemaining - 1),
+      } : current);
+      seconds += 1;
+      if (seconds % 10 !== 0) return;
       void fetch(`/api/tournament?tournamentId=${tournamentId}`, {
         cache: "no-store",
       })
         .then(async (response) => {
-          if (!response.ok) return;
           const body = await tournamentResponseBody(response);
-          setRun(body.tournament as TournamentSnapshot);
+          if (!response.ok) throw new Error(String(body.message ?? body.error ?? "Unable to refresh the tournament."));
+          const updated = body.tournament as TournamentSnapshot;
+          if (cancelled) return;
+          setConnectionError(null);
+          setRun((current) => current?.id === tournamentId &&
+            (updated.revision ?? 0) >= (current.revision ?? 0) ? updated : current);
         })
-        .catch(() => null);
+        .catch((error: unknown) => {
+          if (!cancelled) setConnectionError(error instanceof Error ? error.message : "Unable to refresh the tournament.");
+        });
     }, 1_000);
-    return () => window.clearInterval(timer);
+    return () => { cancelled = true; window.clearInterval(timer); };
   }, [tournamentId, tournamentStatus]);
 
-  const exportHandHistory = () => {
-    const text = handHistory.map(tournamentHistoryToText).join("\n\n");
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${tournamentId ?? "riverlab-tournament"}-history.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
+  const exportHandHistory = async () => {
+    if (!tournamentId) return;
+    setExportingHistory(true);
+    setHistoryError(null);
+    try {
+      const histories = await fetchTournamentHistory(tournamentId);
+      if (histories.length === 0 || histories.length < handHistoryCount) {
+        throw new Error("The latest completed hands are not available. Please try again.");
+      }
+      setHandHistory(histories);
+      void saveTournamentHistory(histories, user?.uid);
+      downloadTournamentHistory(histories, `${tournamentId}-history.txt`);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : "Unable to export tournament history.");
+    } finally {
+      setExportingHistory(false);
+    }
   };
+  const heroEliminated = !!run?.handComplete && (
+    run.heroSeat < 0 || run.players.some((player) => player.isHero && player.eliminated)
+  );
 
   return (
     <div className="view-shell">
       <div className="view-heading">
         <div><span className="eyebrow">Bot tournament lab</span><h2>Build a field that attacks your leak</h2></div>
-        <button className="primary-button" type="button" disabled={tournamentBusy} onClick={() => void startTournament()}><Play size={16} />{tournamentBusy ? "Starting" : run ? "Restart tournament" : "Start tournament"}</button>
+        <button className="primary-button" type="button" disabled={tournamentBusy || !stackIsValid} onClick={() => void startTournament()}><Play size={16} />{tournamentBusy ? "Starting" : run ? "Restart tournament" : "Start tournament"}</button>
       </div>
       {tournamentError && <div className="field-error tournament-error">{tournamentError}</div>}
+      {connectionError && <div className="field-error tournament-error" role="alert">Tournament connection: {connectionError}</div>}
       {run ? (
         <section className="tournament-running-summary">
           <span className="eyebrow">Tournament running</span>
@@ -1489,7 +1560,7 @@ function TournamentView() {
             >
               <strong>{preset.name}</strong>
               <small>{preset.fieldSize} entries · {preset.seatsPerTable}-max</small>
-              <span>{preset.startingChips.toLocaleString()} chips · {preset.levels[0].durationMinutes} min levels</span>
+              <span>Preset: {preset.startingChips.toLocaleString()} chips · {preset.levels[0].durationMinutes} min levels</span>
             </button>
           ))}
         </div>
@@ -1499,7 +1570,24 @@ function TournamentView() {
         <section className="lab-panel">
           <div className="panel-heading"><strong>Field</strong><span>{selectedPreset.fieldSize} entries · {Math.ceil(selectedPreset.fieldSize / selectedPreset.seatsPerTable)} tables</span></div>
           <div className="setting-row"><span>Table size</span><strong>{selectedPreset.seatsPerTable}-max</strong></div>
-          <div className="setting-row"><span>Starting stack</span><strong>{selectedPreset.startingChips.toLocaleString()}</strong></div>
+          <label className="setting-control">
+            <span>Starting stack (BB)</span>
+            <input
+              type="number"
+              min="1"
+              max="1000"
+              step="1"
+              value={startingStackBb}
+              aria-invalid={!stackIsValid}
+              aria-describedby="starting-stack-help"
+              onChange={(event) => setStartingStackBb(event.target.value)}
+            />
+          </label>
+          <p id="starting-stack-help" className={stackIsValid ? "starting-stack-help" : "field-error"}>
+            {stackIsValid
+              ? `${(stackBb * selectedPreset.levels[0].bigBlind).toLocaleString()} chips per entry, including re-entries.`
+              : "Enter a whole number from 1 to 1,000 BB."}
+          </p>
           <div className="setting-row"><span>Bot entries</span><strong>{selectedPreset.fieldSize - 1}</strong></div>
           <div className="setting-row"><span>Field type</span><strong>{selectedPreset.fieldSize === 2 ? "Heads-up" : selectedPreset.fieldSize <= 10 ? "Single table" : "Multi-table"}</strong></div>
         </section>
@@ -1612,26 +1700,76 @@ function TournamentView() {
               </section>
             )}
             <div className="live-actions">
+              {heroEliminated && <span className="tournament-complete">You were eliminated · You can export your hands now.</span>}
               {run.status === "complete" ? (
                 <span className="tournament-complete">Tournament complete · One player remains</span>
               ) : run.handComplete ? (
                 <button className="primary-button" type="button" disabled={tournamentBusy} onClick={() => void nextTournamentHand()}>Deal next hand</button>
               ) : run.awaitingHero ? (
-                run.legalActions.map((action) => (
-                  <button className="decision-button" type="button" key={action.type} disabled={tournamentBusy} onClick={() => void takeTournamentAction(action.type, action.minAmount)}>
-                    {action.type === "call" ? (action.minAmount ? `Call ${action.minAmount}` : "Check") : action.type === "bet" || action.type === "raise" ? `${action.type} ${action.minAmount ?? 0}` : action.type}
-                  </button>
-                ))
+                <>
+                  {run.legalActions.map((action) => (
+                    <button className="decision-button" type="button" key={action.type} disabled={tournamentBusy} onClick={() => void takeTournamentAction(
+                      action.type,
+                      action.type === "bet" || action.type === "raise"
+                        ? betAmount ?? action.minAmount
+                        : action.minAmount,
+                    )}>
+                      {action.type === "call" ? (action.minAmount ? `Call ${action.minAmount}` : "Check") : action.type === "bet" || action.type === "raise" ? `${action.type} ${betAmount ?? action.minAmount ?? 0}` : action.type}
+                    </button>
+                  ))}
+                  {run.legalActions.some((action) =>
+                    action.type === "bet" || action.type === "raise",
+                  ) && (() => {
+                    const aggressive = run.legalActions.find((action) =>
+                      action.type === "bet" || action.type === "raise",
+                    );
+                    if (!aggressive?.minAmount || !aggressive.maxAmount) return null;
+                    const selectedAmount = Math.max(
+                      aggressive.minAmount,
+                      Math.min(aggressive.maxAmount, betAmount ?? aggressive.minAmount),
+                    );
+                    return (
+                      <div className="tournament-sizing">
+                        <label>
+                          <span>Bet size</span>
+                          <input
+                            type="range"
+                            min={aggressive.minAmount}
+                            max={aggressive.maxAmount}
+                            step={run.bigBlind}
+                            value={selectedAmount}
+                            onChange={(event) => setBetAmount(Number(event.target.value))}
+                          />
+                          <strong>{selectedAmount.toLocaleString()}</strong>
+                        </label>
+                        <button
+                          className="decision-button"
+                          type="button"
+                          disabled={tournamentBusy || selectedAmount === aggressive.maxAmount}
+                          onClick={() => setBetAmount(aggressive.maxAmount ?? null)}
+                        >
+                          All in
+                        </button>
+                      </div>
+                    );
+                  })()}
+                </>
               ) : null}
+              {handHistoryCount > 0 && (
+                <button className="secondary-button" type="button" disabled={exportingHistory} onClick={() => void exportHandHistory()}>
+                  {exportingHistory ? "Exporting…" : "Export hands (.txt)"}
+                </button>
+              )}
               <button className="secondary-button" type="button" onClick={() => setRun(null)}>End display</button>
             </div>
+            {historyError && <p className="field-error tournament-error" role="alert">Hand history: {historyError}</p>}
           </section>
         )}
         {run && handHistory.length > 0 && (
           <section className="tournament-history lab-panel lab-panel--wide">
             <div className="panel-heading">
               <strong>Hand history</strong>
-              <button className="secondary-button" type="button" onClick={exportHandHistory}>Export .txt</button>
+              <button className="secondary-button" type="button" disabled={exportingHistory} onClick={() => void exportHandHistory()}>Export .txt</button>
             </div>
             <div className="tournament-hand-list">
               {[...handHistory].reverse().slice(0, 12).map((hand) => (
@@ -1723,6 +1861,7 @@ function HistoryView({ ownerId }: { ownerId?: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [localHistory, setLocalHistory] = useState<TournamentHandHistory[]>(() => cachedTournamentHistory(ownerId));
   const [storageStatus, setStorageStatus] = useState(() => tournamentHistoryStorageStatus(ownerId));
+  const [exportError, setExportError] = useState<string | null>(null);
   useEffect(() => {
     const refresh = () => {
       setLocalHistory(cachedTournamentHistory(ownerId));
@@ -1735,6 +1874,20 @@ function HistoryView({ ownerId }: { ownerId?: string }) {
     refresh();
     return subscribeTournamentHistory(refresh, ownerId);
   }, [ownerId]);
+  const exportSavedHands = async () => {
+    setExportError(null);
+    const hands = await loadTournamentHistory(ownerId);
+    const status = tournamentHistoryStorageStatus(ownerId);
+    if (status.lastError) {
+      setExportError(`Unable to read saved hands: ${status.lastError}`);
+      return;
+    }
+    if (hands.length === 0) {
+      setExportError("No saved hands are available to export.");
+      return;
+    }
+    downloadTournamentHistory(hands, "riverlab-saved-hands.txt");
+  };
   const filteredHistory = filter === "All" ? tournamentHistory : tournamentHistory.filter((entry) => entry.source === filter);
 
   return (
@@ -1749,10 +1902,11 @@ function HistoryView({ ownerId }: { ownerId?: string }) {
         <span>IndexedDB · exact traces retained</span>
       </div>
       {storageStatus.lastError && <div className="field-error">History storage error: {storageStatus.lastError}</div>}
+      {exportError && <div className="field-error" role="alert">{exportError}</div>}
       {storageStatus.evictedHands > 0 && <div className="storage-notice">Oldest {storageStatus.evictedHands} hand{storageStatus.evictedHands === 1 ? "" : "s"} evicted to stay within the retention budget.</div>}
       {localHistory.length > 0 && (
         <section className="history-replays">
-          <div className="panel-heading"><strong>RiverLab bot replays</strong><span>{localHistory.length} saved hands</span></div>
+          <div className="panel-heading"><strong>RiverLab bot replays</strong><span>{localHistory.length} saved hands</span><button className="secondary-button" type="button" onClick={() => void exportSavedHands()}>Export saved hands (.txt)</button></div>
           {[...localHistory].reverse().slice(0, 8).map((hand) => (
             <details className="tournament-hand" key={hand.id}>
               <summary>

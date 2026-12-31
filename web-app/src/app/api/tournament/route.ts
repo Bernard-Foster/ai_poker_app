@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   TournamentEngine,
-  type TournamentAction,
 } from "@/lib/tournament/engine";
 import { StructuredTournamentEngine } from "@/lib/tournament/structured-engine";
 import { tournamentSnapshotToSolverRequest } from "@/lib/tournament/solver-request";
@@ -12,10 +11,18 @@ import {
   findTournamentPreset,
   tournamentPresetSchema,
 } from "@/lib/tournament/structures";
+import {
+  createTournament,
+  readTournament,
+  TournamentConflict,
+  TournamentNotFound,
+  updateTournament,
+} from "@/lib/tournament/server-store";
 
 const startSchema = z.object({
   action: z.literal("start"),
   startingStackBb: z.number().int().positive().max(1_000),
+  startingStackBbOverride: z.number().int().positive().max(1_000).optional(),
   levelMinutes: z.number().int().positive().max(120),
   templateId: z.string().min(1),
   seed: z.number().int().optional(),
@@ -39,11 +46,13 @@ const heroActionSchema = z.object({
   tournamentId: z.string().min(1),
   pokerAction: z.enum(["fold", "check", "call", "bet", "raise"]),
   amount: z.number().int().nonnegative().optional(),
+  expectedRevision: z.number().int().nonnegative().optional(),
 });
 
 const nextSchema = z.object({
   action: z.literal("next-hand"),
   tournamentId: z.string().min(1),
+  expectedRevision: z.number().int().nonnegative().optional(),
 });
 
 const tournamentRequestSchema = z.discriminatedUnion("action", [
@@ -52,16 +61,13 @@ const tournamentRequestSchema = z.discriminatedUnion("action", [
   nextSchema,
 ]);
 
-type TournamentInstance = TournamentEngine | StructuredTournamentEngine;
-type TournamentStore = Map<string, TournamentInstance>;
-const globalStore = globalThis as typeof globalThis & {
-  riverLabTournaments?: TournamentStore;
-};
-const tournaments =
-  globalStore.riverLabTournaments ?? new Map<string, TournamentEngine>();
-globalStore.riverLabTournaments = tournaments;
-
 function errorResponse(error: unknown, status = 400) {
+  if (error instanceof TournamentConflict) {
+    return NextResponse.json({ error: "TOURNAMENT_CONFLICT", message: error.message }, { status: 409 });
+  }
+  if (error instanceof TournamentNotFound) {
+    return NextResponse.json({ error: "TOURNAMENT_NOT_FOUND", message: error.message }, { status: 404 });
+  }
   return NextResponse.json(
     {
       error: "TOURNAMENT_REQUEST_FAILED",
@@ -71,7 +77,9 @@ function errorResponse(error: unknown, status = 400) {
   );
 }
 
-export function GET(request: Request) {
+class TournamentActionError extends Error {}
+
+export async function GET(request: Request) {
   const url = new URL(request.url);
   const tournamentId = url.searchParams.get("tournamentId");
   if (!tournamentId) {
@@ -81,16 +89,17 @@ export function GET(request: Request) {
     );
   }
 
-  const tournament = tournaments.get(tournamentId);
-  if (!tournament) {
-    return NextResponse.json({ error: "TOURNAMENT_NOT_FOUND" }, { status: 404 });
+  try {
+    const { tournament, revision } = await readTournament(tournamentId);
+    if (url.searchParams.get("history") === "true") {
+      const history = "history" in tournament ? tournament.history() : [];
+      return NextResponse.json({ history });
+    }
+    return NextResponse.json({ tournament: { ...tournament.snapshot(), revision } });
+  } catch (error) {
+    console.error("Unable to read tournament:", error);
+    return errorResponse(error, 503);
   }
-
-  if (url.searchParams.get("history") === "true") {
-    const history = "history" in tournament ? tournament.history() : [];
-    return NextResponse.json({ history });
-  }
-  return NextResponse.json({ tournament: tournament.snapshot() });
 }
 
 export async function POST(request: Request) {
@@ -114,6 +123,9 @@ export async function POST(request: Request) {
       const tournament = preset ? new StructuredTournamentEngine({
         preset: tournamentPresetSchema.parse({
           ...preset,
+          startingChips: parsed.data.startingStackBbOverride === undefined
+            ? preset.startingChips
+            : parsed.data.startingStackBbOverride * preset.levels[0].bigBlind,
           botMix: parsed.data.botMix ?? preset.botMix,
         }),
         templateId: parsed.data.templateId,
@@ -127,26 +139,31 @@ export async function POST(request: Request) {
         profileOverrides: parsed.data.profileOverrides,
       });
       tournament.start();
-      tournaments.set(tournament.id, tournament);
-      return NextResponse.json({ tournament: tournament.snapshot() });
+      const snapshot = tournament.snapshot();
+      await createTournament(tournament);
+      return NextResponse.json({ tournament: { ...snapshot, revision: 0 } });
     }
 
-    const tournament = tournaments.get(parsed.data.tournamentId);
-    if (!tournament) {
-      return NextResponse.json({ error: "TOURNAMENT_NOT_FOUND" }, { status: 404 });
-    }
-
-    if (parsed.data.action === "act") {
-      tournament.act(
-        parsed.data.pokerAction as TournamentAction,
-        parsed.data.amount,
-      );
-      const structured = tournament as StructuredTournamentEngine;
-      if (typeof structured.latestHeroDecision === "function") {
-        const decision = structured.latestHeroDecision();
-        if (decision && decision.snapshot.activePlayers === 2) {
+    const action = parsed.data;
+    const updated = await updateTournament(action.tournamentId, (tournament) => {
+      try {
+        if (action.action === "act") tournament.act(action.pokerAction, action.amount);
+        else tournament.nextHand();
+      } catch (error) {
+        throw new TournamentActionError(error instanceof Error ? error.message : "Tournament action failed.");
+      }
+      return {
+        snapshot: tournament.snapshot(),
+        decision: action.action === "act" && tournament instanceof StructuredTournamentEngine
+          ? tournament.latestHeroDecision() : null,
+      };
+    }, action.expectedRevision);
+    let snapshot = { ...updated.result.snapshot, revision: updated.revision };
+    const decision = updated.result.decision;
+    if (decision && decision.snapshot.activePlayers === 2) {
           const opponent = decision.snapshot.players.find((player) => !player.isHero);
           const { range, source } = solverRangeForBot(opponent?.templateId);
+          let assessment = decision.assessment;
           try {
             const solverRequest = tournamentSnapshotToSolverRequest(
               decision.snapshot,
@@ -168,7 +185,7 @@ export async function POST(request: Request) {
             });
             if (response.ok) {
               const result = await response.json() as SolverResult;
-              const upgraded = solverAssessment(
+              assessment = solverAssessment(
                 decision.snapshot,
                 decision.action,
                 decision.amount,
@@ -177,16 +194,8 @@ export async function POST(request: Request) {
                 source,
                 decision.assessment,
               );
-              structured.updateHeroDecisionAssessment(
-                decision.historyId,
-                decision.sequence,
-                upgraded,
-              );
             } else {
-              structured.updateHeroDecisionAssessment(
-                decision.historyId,
-                decision.sequence,
-                {
+              assessment = {
                   ...decision.assessment,
                   gradeSource: "heuristic",
                   evidence: [
@@ -194,14 +203,10 @@ export async function POST(request: Request) {
                     `Solver worker returned HTTP ${response.status}; retaining heuristic grade.`,
                   ],
                   requiresMoreData: true,
-                },
-              );
+                };
             }
           } catch (error) {
-            structured.updateHeroDecisionAssessment(
-              decision.historyId,
-              decision.sequence,
-              {
+            assessment = {
                 ...decision.assessment,
                 gradeSource: "heuristic",
                 evidence: [
@@ -209,17 +214,24 @@ export async function POST(request: Request) {
                   `Solver worker unavailable (${error instanceof Error ? error.name : "unknown error"}); retaining heuristic grade.`,
                 ],
                 requiresMoreData: true,
-              },
-            );
+              };
           }
-        }
-      }
-    } else {
-      tournament.nextHand();
+          try {
+            const graded = await updateTournament(action.tournamentId, (tournament) => {
+              if (tournament instanceof StructuredTournamentEngine) {
+                tournament.updateHeroDecisionAssessment(decision.historyId, decision.sequence, assessment);
+              }
+              return tournament.snapshot();
+            });
+            snapshot = { ...graded.result, revision: graded.revision };
+          } catch (error) {
+            console.error("Unable to save solver assessment:", error);
+          }
     }
 
-    return NextResponse.json({ tournament: tournament.snapshot() });
+    return NextResponse.json({ tournament: snapshot });
   } catch (error) {
-    return errorResponse(error);
+    console.error("Tournament request failed:", error);
+    return errorResponse(error, error instanceof TournamentActionError ? 400 : 503);
   }
 }

@@ -2,7 +2,7 @@
   "hosting": {
     "source": "web-app",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
-    "frameworksBackend": { "region": "us-central1" }
+    "frameworksBackend": { "region": "us-central1", "memory": "1GiB", "timeoutSeconds": 180, "concurrency": 4 }
   },
   "firestore": {
     "database": "(default)",

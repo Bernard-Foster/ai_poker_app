@@ -24,6 +24,10 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 The Firebase SDK is restricted to version 12 because the Firebase Hosting framework adapter's `firebase-frameworks` dependency currently supports Firebase through version 12. Check its peer dependencies before upgrading the SDK; Cloud Build installs the adapter separately from the GitHub Actions runner.
 
+Tournament games run on the server. Production checkpoints use the default Firestore database and expire seven days after the last game action when Firestore TTL is enabled on `tournamentCheckpoints.expiresAt`. Firestore reads, writes, storage, and TTL deletes may incur charges. Local development uses in-memory games unless `FIRESTORE_EMULATOR_HOST` is set.
+
+Checkpoints include private cards and must remain server-only; the existing default-deny Firestore rule applies. Checkpoint version 1 depends on the pinned `poker-ts` version and the engine's object layout. Changes to either require a compatible checkpoint migration or a version change; do not silently restore an incompatible checkpoint.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

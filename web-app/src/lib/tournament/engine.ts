@@ -17,6 +17,7 @@ import {
   evaluateMadeHand,
   handRankingName,
 } from "@/lib/tournament/hand-results";
+import { tournamentRandom, type TournamentRandom } from "@/lib/tournament/random";
 
 export type TournamentAction = "fold" | "check" | "call" | "bet" | "raise";
 
@@ -82,6 +83,7 @@ export type TournamentHandResult = {
 
 export type TournamentSnapshot = {
   id: string;
+  revision?: number;
   status: "lobby" | "running" | "complete";
   fieldSize: number;
   remainingPlayers: number;
@@ -141,21 +143,11 @@ function cardToPublic(card: {
   };
 }
 
-function xorshift(seed: number) {
-  let value = seed || 0x9e3779b9;
-  return () => {
-    value ^= value << 13;
-    value ^= value >>> 17;
-    value ^= value << 5;
-    return (value >>> 0) / 0x1_0000_0000;
-  };
-}
-
 export class TournamentEngine {
   readonly id: string;
   private table: InstanceType<typeof Table>;
   private secondaryTable: InstanceType<typeof Table> | null;
-  private readonly random: () => number;
+  private readonly random: TournamentRandom;
   private heroSeat = 0;
   private playerNames: string[];
   private secondaryNames: string[];
@@ -181,7 +173,7 @@ export class TournamentEngine {
 
   constructor(options: TournamentOptions, now = Date.now()) {
     this.id = options.id ?? `tour-${crypto.randomUUID()}`;
-    this.random = xorshift(options.seed ?? Date.now());
+    this.random = tournamentRandom(options.seed ?? Date.now());
     this.startingStack = BLIND_LEVELS[0].bigBlind * options.startingStackBb;
     this.levelMilliseconds = options.levelMinutes * 60_000;
     this.levelEndsAt = now + this.levelMilliseconds;

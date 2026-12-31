@@ -40,6 +40,7 @@ import {
   evaluateMadeHand,
   handRankingName,
 } from "@/lib/tournament/hand-results";
+import { tournamentRandom, type TournamentRandom } from "@/lib/tournament/random";
 
 type LiveTable = {
   id: string;
@@ -76,16 +77,6 @@ function cardToPublic(card: {
   };
 }
 
-function xorshift(seed: number) {
-  let value = seed || 0x9e3779b9;
-  return () => {
-    value ^= value << 13;
-    value ^= value >>> 17;
-    value ^= value << 5;
-    return (value >>> 0) / 0x1_0000_0000;
-  };
-}
-
 export function distributePotAwards(
   potAmount: number,
   winnerSeats: number[],
@@ -110,7 +101,7 @@ export function distributePotAwards(
 export class StructuredTournamentEngine {
   readonly id: string;
   private readonly preset: TournamentPreset;
-  private readonly random: () => number;
+  private readonly random: TournamentRandom;
   private tables: LiveTable[] = [];
   private heroTableId: string | null;
   private heroSeat = -1;
@@ -131,7 +122,7 @@ export class StructuredTournamentEngine {
   constructor(options: StructuredTournamentOptions, now = Date.now()) {
     this.id = options.id ?? `tour-${crypto.randomUUID()}`;
     this.preset = options.preset;
-    this.random = xorshift(options.seed ?? Date.now());
+    this.random = tournamentRandom(options.seed ?? Date.now());
     this.currentNow = now;
     this.levelEndsAt = now + this.preset.levels[0].durationMinutes * 60_000;
     this.heroTableId = null;

@@ -3123,18 +3123,20 @@ a:focus-visible {
   white-space: nowrap;
 }
 
-.dealer-button {
-  width: 17px;
-  height: 17px;
+.live-player-heading .dealer-button {
+  position: static;
+  width: 26px;
+  height: 26px;
   display: grid;
   place-items: center;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: #fff;
-  border: 1px solid var(--ink);
-  color: var(--ink);
-  font-size: 9px;
+  background: #fff8df;
+  border: 3px double #966816;
+  color: #49320b;
+  font-size: 11px;
   font-weight: 900;
+  box-shadow: 0 1px 3px rgba(10, 36, 30, 0.2);
 }
 
 .live-player > strong {
@@ -3437,6 +3439,36 @@ a:focus-visible {
   border-top: 1px solid var(--line);
 }
 
+.tournament-sizing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: min(330px, 100%);
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+
+.tournament-sizing label {
+  display: grid;
+  grid-template-columns: auto minmax(100px, 180px) auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.tournament-sizing input[type="range"] {
+  accent-color: var(--green);
+}
+
+.tournament-sizing strong {
+  min-width: 52px;
+  color: var(--ink);
+  font-size: 11px;
+  text-align: right;
+}
+
 .tournament-complete {
   min-height: 36px;
   display: inline-flex;
@@ -3496,6 +3528,7 @@ a:focus-visible {
 }
 
 .setting-control select,
+.setting-control input,
 .history-filter select {
   min-height: 32px;
   padding: 5px 28px 5px 9px;
@@ -3505,6 +3538,17 @@ a:focus-visible {
   color: var(--ink);
   font-size: 11px;
   font-weight: 700;
+}
+
+.setting-control input {
+  width: 84px;
+  padding-right: 9px;
+}
+
+.starting-stack-help {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .bot-dot {

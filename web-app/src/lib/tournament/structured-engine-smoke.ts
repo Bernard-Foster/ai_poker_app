@@ -307,6 +307,32 @@ assert.equal(
   false,
 );
 
+const allInEngine = new StructuredTournamentEngine({
+  id: "heads-up-all-in-smoke",
+  seed: 1,
+  templateId: "calling-station",
+  preset: headsUpPreset,
+}, 1_700_000_000_000);
+allInEngine.start(now);
+const allInSnapshot = allInEngine.snapshot(now);
+const allInAction = allInSnapshot.legalActions.find((candidate) =>
+  candidate.type === "raise",
+);
+assert(allInAction?.maxAmount);
+allInEngine.act(allInAction.type, allInAction.maxAmount, now + 1);
+const afterAllIn = allInEngine.snapshot(now + 1);
+assert(
+  allInEngine.history()[0]?.actions.some((action) =>
+    action.player === "You" && action.type === "raise" &&
+    action.amount === allInAction.maxAmount,
+  ) || afterAllIn.players.some((player) =>
+    player.isHero && player.contribution === allInAction.maxAmount,
+  ),
+);
+assert(afterAllIn.handComplete || afterAllIn.players.some((player) =>
+  player.isHero && player.stack === 0,
+));
+
 const classicPreset = findTournamentPreset("classic-24");
 assert(classicPreset);
 const expiredTimerEngine = new StructuredTournamentEngine({

@@ -1320,7 +1320,7 @@ function TournamentView() {
     ])),
   );
   const [run, setRun] = useState<TournamentSnapshot | null>(null);
-  const [tournamentBusy, setTournamentBusy] = useState(false);
+  const [tournamentPending, setTournamentPending] = useState<"start" | "act" | "next-hand" | null>(null);
   const [tournamentError, setTournamentError] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [handHistory, setHandHistory] = useState<TournamentHandHistory[]>([]);
@@ -1328,6 +1328,7 @@ function TournamentView() {
   const [exportingHistory, setExportingHistory] = useState(false);
   const [betAmount, setBetAmount] = useState<number | null>(null);
   const liveTableRef = useRef<HTMLElement>(null);
+  const tournamentBusy = tournamentPending !== null;
   const selectedPreset = tournamentPresets.find(
     (preset) => preset.id === selectedPresetId,
   ) ?? defaultPreset;
@@ -1365,7 +1366,7 @@ function TournamentView() {
       setTournamentError("Bot mix must total 100%.");
       return;
     }
-    setTournamentBusy(true);
+    setTournamentPending("start");
     setTournamentError(null);
     setConnectionError(null);
     setHistoryError(null);
@@ -1391,12 +1392,12 @@ function TournamentView() {
     } catch (error) {
       setTournamentError(error instanceof Error ? error.message : "Tournament failed to start.");
     } finally {
-      setTournamentBusy(false);
+      setTournamentPending(null);
     }
   };
   const takeTournamentAction = async (action: TournamentAction, amount?: number) => {
     if (!run) return;
-    setTournamentBusy(true);
+    setTournamentPending("act");
     try {
       const response = await fetch("/api/tournament", {
         method: "POST",
@@ -1417,12 +1418,12 @@ function TournamentView() {
     } catch (error) {
       setTournamentError(error instanceof Error ? error.message : "Tournament action failed.");
     } finally {
-      setTournamentBusy(false);
+      setTournamentPending(null);
     }
   };
   const nextTournamentHand = async () => {
     if (!run) return;
-    setTournamentBusy(true);
+    setTournamentPending("next-hand");
     try {
       const response = await fetch("/api/tournament", {
         method: "POST",
@@ -1452,7 +1453,7 @@ function TournamentView() {
       }
       setTournamentError(error instanceof Error ? error.message : "Could not deal the next hand.");
     } finally {
-      setTournamentBusy(false);
+      setTournamentPending(null);
     }
   };
 
@@ -1537,7 +1538,7 @@ function TournamentView() {
     <div className="view-shell">
       <div className="view-heading">
         <div><span className="eyebrow">Bot tournament lab</span><h2>Build a field that attacks your leak</h2></div>
-        <button className="primary-button" type="button" disabled={tournamentBusy || !stackIsValid} onClick={() => void startTournament()}><Play size={16} />{tournamentBusy ? "Starting" : run ? "Restart tournament" : "Start tournament"}</button>
+        <button className="primary-button" type="button" disabled={tournamentBusy || !stackIsValid} onClick={() => void startTournament()}><Play size={16} />{tournamentPending === "start" ? "Starting" : run ? "Restart tournament" : "Start tournament"}</button>
       </div>
       {tournamentError && <div className="field-error tournament-error">{tournamentError}</div>}
       {connectionError && <div className="field-error tournament-error" role="alert">Tournament connection: {connectionError}</div>}
@@ -1617,7 +1618,7 @@ function TournamentView() {
               <div className="live-pot"><span>Pot</span><strong>{run.pot}</strong></div>
             </div>
             <div className="live-board">{run.board.length === 0 ? <span>Board not dealt</span> : run.board.map((card) => <span className="mini-card" key={`${card.rank}${card.suit}`}>{card.rank}<i>{card.suit.toUpperCase()}</i></span>)}</div>
-            <div className="live-table-status"><span>{run.lastAction ?? "Waiting for action"}</span><strong>{run.handComplete ? "Hand complete" : run.awaitingHero ? "Your action" : "Bots acting"}</strong></div>
+            <div className="live-table-status"><span>{run.lastAction ?? "Waiting for action"}</span><strong>{tournamentPending === "act" ? "Processing move" : tournamentPending === "next-hand" ? "Dealing" : run.handComplete ? "Hand complete" : run.awaitingHero ? "Your action" : "Bots acting"}</strong></div>
             <div className="live-players">
               {run.players.map((player) => (
                 <div className={`live-player ${player.isHero ? "live-player--hero" : ""} ${player.folded ? "live-player--folded" : ""} ${player.eliminated ? "live-player--out" : ""}`} key={player.seat}>
@@ -1700,6 +1701,12 @@ function TournamentView() {
               </section>
             )}
             <div className="live-actions">
+              {(tournamentPending === "act" || tournamentPending === "next-hand") && (
+                <span className="tournament-loading" role="status">
+                  {tournamentPending === "act" ? "Processing move · bots thinking" : "Dealing the next hand"}
+                  <span className="tournament-loading-dots" aria-hidden="true"><i /><i /><i /></span>
+                </span>
+              )}
               {heroEliminated && <span className="tournament-complete">You were eliminated · You can export your hands now.</span>}
               {run.status === "complete" ? (
                 <span className="tournament-complete">Tournament complete · One player remains</span>

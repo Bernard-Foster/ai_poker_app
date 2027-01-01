@@ -1,23 +1,3 @@
-import {GoogleGenAI} from "@google/genai";
-import {onRequest} from "firebase-functions/v2/https";
-
-const MAX_BODY_BYTES = 64 * 1024;
-const MODEL = process.env.GEMINI_COACH_MODEL || "gemini-flash-latest";
-const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT ||
-  process.env.GCLOUD_PROJECT || "poker-app-7584b";
-const LOCATION = process.env.GEMINI_LOCATION || "us-central1";
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY ||
-  process.env.GOOGLE_API_KEY;
-
-const gemini = GEMINI_API_KEY ? new GoogleGenAI({
-  apiKey: GEMINI_API_KEY,
-}) : new GoogleGenAI({
-  enterprise: true,
-  project: PROJECT_ID,
-  location: LOCATION,
-  apiVersion: "v1",
-});
-
 const SYSTEM_INSTRUCTION = `
 You are the RiverLab poker coach.
 
@@ -147,7 +127,7 @@ export function isBotTracePromptRequest(
  * @param {unknown} value Candidate coach facts.
  * @return {boolean} Whether the value can be used as coach facts.
  */
-function isCoachFacts(value: unknown): value is CoachFacts {
+export function isCoachFacts(value: unknown): value is CoachFacts {
   if (!value || typeof value !== "object") return false;
   const data = value as Record<string, unknown>;
   const confidence = data.confidence as Record<string, unknown> | undefined;
@@ -176,69 +156,4 @@ function isCoachFacts(value: unknown): value is CoachFacts {
     isStringArray(data.keyFactors);
 }
 
-export const explainHand = onRequest({
-  cors: true,
-  maxInstances: 2,
-  timeoutSeconds: 45,
-  memory: "512MiB",
-}, async (request, response) => {
-  if (request.method !== "POST") {
-    response.status(405).json({error: "METHOD_NOT_ALLOWED"});
-    return;
-  }
-  if ((request.rawBody?.length ?? 0) > MAX_BODY_BYTES) {
-    response.status(413).json({error: "PAYLOAD_TOO_LARGE"});
-    return;
-  }
-  const tracePrompt = isBotTracePromptRequest(request.body) ?
-    request.body : null;
-  const coachFacts = isCoachFacts(request.body?.facts) ?
-    request.body.facts : null;
-  if (!tracePrompt && !coachFacts) {
-    response.status(400).json({
-      error: "INVALID_COACH_REQUEST",
-      message: "A validated CoachFacts or trace-v2 prompt payload is required.",
-    });
-    return;
-  }
-
-  try {
-    response.set("Content-Type", "text/plain; charset=utf-8");
-    response.status(200);
-    const stream = await gemini.models.generateContentStream({
-      model: MODEL,
-      contents: [{
-        role: "user",
-        parts: [{
-          text: tracePrompt ? tracePrompt.prompt : [
-            "Explain this verified hand decision without recalculating it.",
-            JSON.stringify(coachFacts),
-          ].join("\n\n"),
-        }],
-      }],
-      config: {
-        systemInstruction: tracePrompt ?
-          tracePrompt.systemInstruction : SYSTEM_INSTRUCTION,
-        temperature: 0.2,
-      },
-    });
-
-    for await (const chunk of stream) {
-      const text = chunk.candidates?.[0]?.content?.parts
-        ?.map((part) => part.text || "")
-        .join("") || "";
-      if (text) response.write(text);
-    }
-    response.end();
-  } catch (error) {
-    if (response.headersSent) {
-      response.end();
-      return;
-    }
-    response.status(503).json({
-      error: "GEMINI_UNAVAILABLE",
-      message: error instanceof Error ?
-        error.message : "Gemini request failed.",
-    });
-  }
-});
+export {SYSTEM_INSTRUCTION};

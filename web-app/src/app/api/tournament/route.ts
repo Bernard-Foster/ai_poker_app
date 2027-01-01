@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireRegisteredUser } from "@/lib/firebase/require-user";
 import {
   TournamentEngine,
 } from "@/lib/tournament/engine";
@@ -80,6 +81,14 @@ function errorResponse(error: unknown, status = 400) {
 class TournamentActionError extends Error {}
 
 export async function GET(request: Request) {
+  const response = await getTournament(request);
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
+}
+
+async function getTournament(request: Request) {
+  const user = await requireRegisteredUser(request);
+  if (user instanceof NextResponse) return user;
   const url = new URL(request.url);
   const tournamentId = url.searchParams.get("tournamentId");
   if (!tournamentId) {
@@ -90,7 +99,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const { tournament, revision } = await readTournament(tournamentId);
+    const { tournament, revision } = await readTournament(tournamentId, user.uid);
     if (url.searchParams.get("history") === "true") {
       const history = "history" in tournament ? tournament.history() : [];
       return NextResponse.json({ history });
@@ -103,6 +112,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const user = await requireRegisteredUser(request);
+  if (user instanceof NextResponse) return user;
   const parsed = tournamentRequestSchema.safeParse(
     await request.json().catch(() => null),
   );
@@ -140,12 +151,12 @@ export async function POST(request: Request) {
       });
       tournament.start();
       const snapshot = tournament.snapshot();
-      await createTournament(tournament);
+      await createTournament(tournament, user.uid);
       return NextResponse.json({ tournament: { ...snapshot, revision: 0 } });
     }
 
     const action = parsed.data;
-    const updated = await updateTournament(action.tournamentId, (tournament) => {
+    const updated = await updateTournament(action.tournamentId, user.uid, (tournament) => {
       try {
         if (action.action === "act") tournament.act(action.pokerAction, action.amount);
         else tournament.nextHand();
@@ -173,12 +184,12 @@ export async function POST(request: Request) {
             );
             const endpoint = process.env.POKER_SOLVER_ENDPOINT ?? (
               process.env.NODE_ENV === "production"
-                ? "https://us-central1-poker-app-7584b.cloudfunctions.net/solve_holdem_spot"
+                ? "https://us-central1-poker-app-7584b.cloudfunctions.net/solve_holdem_spot_secure"
                 : "http://127.0.0.1:5055/solver"
             );
             const response = await fetch(endpoint, {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${user.token}` },
               body: JSON.stringify(solverRequest),
               cache: "no-store",
               signal: AbortSignal.timeout(120_000),
@@ -217,7 +228,7 @@ export async function POST(request: Request) {
               };
           }
           try {
-            const graded = await updateTournament(action.tournamentId, (tournament) => {
+            const graded = await updateTournament(action.tournamentId, user.uid, (tournament) => {
               if (tournament instanceof StructuredTournamentEngine) {
                 tournament.updateHeroDecisionAssessment(decision.historyId, decision.sequence, assessment);
               }

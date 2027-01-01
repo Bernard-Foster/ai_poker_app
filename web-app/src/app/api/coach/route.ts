@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireRegisteredUser } from "@/lib/firebase/require-user";
 
 const MAX_BODY_BYTES = 24 * 1024;
 
@@ -40,6 +41,8 @@ const coachFactsSchema = z.object({
 const coachRequestSchema = z.object({ facts: coachFactsSchema });
 
 export async function POST(request: Request) {
+  const user = await requireRegisteredUser(request);
+  if (user instanceof NextResponse) return user;
   const endpoint = process.env.GEMINI_COACH_ENDPOINT;
   if (!endpoint) {
     return NextResponse.json(
@@ -80,7 +83,10 @@ export async function POST(request: Request) {
   try {
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
       body: JSON.stringify(parsed.data),
       cache: "no-store",
       signal: AbortSignal.timeout(50_000),

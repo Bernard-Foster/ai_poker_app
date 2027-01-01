@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireRegisteredUser } from "@/lib/firebase/require-user";
 
 const cardRank = "AKQJT98765432";
 const cardSuit = "shdc";
@@ -40,6 +41,8 @@ const solverRequestSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const user = await requireRegisteredUser(request);
+  if (user instanceof NextResponse) return user;
   const parsed = solverRequestSchema.safeParse(
     await request.json().catch(() => null),
   );
@@ -53,14 +56,14 @@ export async function POST(request: Request) {
 
   const endpoint = process.env.POKER_SOLVER_ENDPOINT ?? (
     process.env.NODE_ENV === "production"
-      ? "https://us-central1-poker-app-7584b.cloudfunctions.net/solve_holdem_spot"
+      ? "https://us-central1-poker-app-7584b.cloudfunctions.net/solve_holdem_spot_secure"
       : "http://127.0.0.1:5055/solver"
   );
 
   try {
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${user.token}` },
       body: JSON.stringify(parsed.data),
       cache: "no-store",
       signal: AbortSignal.timeout(120_000),

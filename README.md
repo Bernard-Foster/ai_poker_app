@@ -30,6 +30,35 @@ These bot and tournament-pressure models are training heuristics, not a claim of
 GTO play or full ICM calculation. Solver-derived assessments identify their
 evidence and quality separately.
 
+### AI Coach Preview
+
+The private Gemini coach preview requires a signed-in, explicitly allowed
+account. It permits 10 requests per UTC day, including requests that fail after
+the quota is reserved. The quota is not a project-wide billing cap. Hand review
+facts are sent to the Gemini API for explanation; Gemini does not determine the
+grade. The API key and preview account UID are stored as Firebase function
+secrets, not in the browser or source code.
+For a completed hand with a full bot trace, open its bot replay and select
+**Explain this bot decision with AI**. The completed hand and trace are sent
+to Gemini. Older diagnostic-only replays cannot use this feature.
+When deploying the web backend, set `GEMINI_COACH_ENDPOINT` to the deployed
+`previewExplainHand` URL; the Gemini API key belongs only in the function secret.
+
+### Authentication and costs
+
+Tournament, equity, solver, multiplayer, coaching, and lesson computations
+require a registered Firebase account; anonymous accounts are not accepted.
+Tournament checkpoints are bound to their owner's UID and remain in the
+existing TTL-managed collection. Old guest checkpoints are not migrated, and
+old guest games and older preview server revisions are no longer accessible.
+
+Signing up does not prevent abuse or provide a spending cap. Public site
+content and some Firebase data or storage resources can still incur charges,
+and Firebase services may incur baseline or denied-request costs. There are
+no new usage quotas, and Square payments and premium entitlements are not
+integrated. The private Gemini coach retains its separate 10-request daily
+limit described above.
+
 ## Project Layout
 
 - `web-app/`: Next.js 16, React 19, Playwright, and browser Firebase client

@@ -2,7 +2,6 @@
 import {getApps, initializeApp} from "firebase-admin/app";
 import {getFirestore} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
-import {explainHand} from "./coach";
 import {
   createMultiplayerGame,
   getMultiplayerGame,
@@ -21,9 +20,15 @@ if (getApps().length === 0) initializeApp();
 const firestore = getFirestore();
 
 /** @return {string} Authenticated caller UID. */
-function requireUid(auth: {uid?: string} | undefined) {
+function requireUid(auth: {
+  uid: string;
+  token: {firebase: {sign_in_provider: string}};
+} | undefined) {
   if (!auth?.uid) {
     throw new HttpsError("unauthenticated", "Sign in to access multiplayer.");
+  }
+  if (auth.token.firebase.sign_in_provider === "anonymous") {
+    throw new HttpsError("permission-denied", "Sign up to access multiplayer.");
   }
   return auth.uid;
 }
@@ -98,5 +103,5 @@ export const submitMultiplayerMove = onCall({
   );
 });
 
-export {explainHand};
+export {previewExplainHand} from "./preview-coach";
 

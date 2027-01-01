@@ -24,12 +24,15 @@ type MemoryStore = Map<string, Tournament>;
 const globalStore = globalThis as typeof globalThis & {
   riverLabTournaments?: MemoryStore;
   riverLabTournamentVersions?: Map<string, number>;
+  riverLabTournamentOwners?: Map<string, string>;
   riverLabFirestore?: Firestore;
 };
 const memory = globalStore.riverLabTournaments ?? new Map<string, Tournament>();
 globalStore.riverLabTournaments = memory;
 const versions = globalStore.riverLabTournamentVersions ?? new Map<string, number>();
 globalStore.riverLabTournamentVersions = versions;
+const owners = globalStore.riverLabTournamentOwners ?? new Map<string, string>();
+globalStore.riverLabTournamentOwners = owners;
 
 function usesMemory() {
   return process.env.NODE_ENV !== "production" && !process.env.FIRESTORE_EMULATOR_HOST;
@@ -42,17 +45,17 @@ function database() {
 
 function rootRef(id: string) {
   if (!/^tour-[0-9a-f-]{36}$/i.test(id)) throw new TournamentNotFound();
-  return database().collection(COLLECTION).doc(id);
+  return database().collection(COLLECTION).doc(`auth-${id}`);
 }
 
 function chunkRef(id: string, index: number) {
-  return database().collection(COLLECTION).doc(`${id}-chunk-${index}`);
+  return database().collection(COLLECTION).doc(`auth-${id}-chunk-${index}`);
 }
 
-async function readFirestore(id: string, transaction?: Transaction) {
+async function readFirestore(id: string, ownerUid: string, transaction?: Transaction) {
   const ref = rootRef(id);
   const snapshot = transaction ? await transaction.get(ref) : await ref.get();
-  if (!snapshot.exists) throw new TournamentNotFound();
+  if (!snapshot.exists || snapshot.get("ownerUid") !== ownerUid) throw new TournamentNotFound();
   const count: unknown = snapshot.get("chunkCount");
   const revision: unknown = snapshot.get("revision");
   if (!Number.isInteger(count) || typeof count !== "number" || count < 1 ||
@@ -74,14 +77,14 @@ async function readFirestore(id: string, transaction?: Transaction) {
   return { tournament, count, revision };
 }
 
-function writeFirestore(transaction: Transaction, tournament: Tournament, oldCount: number, revision: number) {
+function writeFirestore(transaction: Transaction, tournament: Tournament, ownerUid: string, oldCount: number, revision: number) {
   const bytes = encodeTournament(tournament);
   if (bytes.length > MAX_CHECKPOINT_BYTES) {
     throw new Error("Tournament checkpoint exceeds the storage limit.");
   }
   const count = Math.ceil(bytes.length / CHUNK_BYTES);
   const expiresAt = Timestamp.fromMillis(Date.now() + RETENTION_MS);
-  transaction.set(rootRef(tournament.id), { chunkCount: count, revision, expiresAt });
+  transaction.set(rootRef(tournament.id), { ownerUid, chunkCount: count, revision, expiresAt });
   for (let index = 0; index < count; index += 1) {
     transaction.set(chunkRef(tournament.id, index), {
       bytes: bytes.subarray(index * CHUNK_BYTES, (index + 1) * CHUNK_BYTES),
@@ -93,37 +96,39 @@ function writeFirestore(transaction: Transaction, tournament: Tournament, oldCou
   }
 }
 
-export async function createTournament(tournament: Tournament) {
+export async function createTournament(tournament: Tournament, ownerUid: string) {
   if (usesMemory()) {
     memory.set(tournament.id, tournament);
     versions.set(tournament.id, 0);
+    owners.set(tournament.id, ownerUid);
     return;
   }
   await database().runTransaction(async (transaction) => {
     const existing = await transaction.get(rootRef(tournament.id));
     if (existing.exists) throw new Error("Tournament ID already exists.");
-    writeFirestore(transaction, tournament, 0, 0);
+    writeFirestore(transaction, tournament, ownerUid, 0, 0);
   });
 }
 
-export async function readTournament(id: string) {
+export async function readTournament(id: string, ownerUid: string) {
   if (usesMemory()) {
     const tournament = memory.get(id);
-    if (!tournament) throw new TournamentNotFound();
+    if (!tournament || owners.get(id) !== ownerUid) throw new TournamentNotFound();
     return { tournament, revision: versions.get(id) ?? 0 };
   }
   return database().runTransaction(async (transaction) =>
-    readFirestore(id, transaction), { readOnly: true });
+    readFirestore(id, ownerUid, transaction), { readOnly: true });
 }
 
 export async function updateTournament<T>(
   id: string,
+  ownerUid: string,
   update: (tournament: Tournament) => T,
   expectedRevision?: number,
 ) {
   if (usesMemory()) {
     const tournament = memory.get(id);
-    if (!tournament) throw new TournamentNotFound();
+    if (!tournament || owners.get(id) !== ownerUid) throw new TournamentNotFound();
     const revision = versions.get(id) ?? 0;
     if (expectedRevision !== undefined && expectedRevision !== revision) throw new TournamentConflict();
     const result = update(tournament);
@@ -131,10 +136,10 @@ export async function updateTournament<T>(
     return { result, revision: revision + 1 };
   }
   return database().runTransaction(async (transaction) => {
-    const { tournament, count, revision } = await readFirestore(id, transaction);
+    const { tournament, count, revision } = await readFirestore(id, ownerUid, transaction);
     if (expectedRevision !== undefined && expectedRevision !== revision) throw new TournamentConflict();
     const result = update(tournament);
-    writeFirestore(transaction, tournament, count, revision + 1);
+    writeFirestore(transaction, tournament, ownerUid, count, revision + 1);
     return { result, revision: revision + 1 };
   });
 }

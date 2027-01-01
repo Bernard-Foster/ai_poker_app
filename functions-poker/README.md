@@ -54,13 +54,16 @@ The street-agnostic solver accepts preflop, flop, turn, or river roots and exter
 
 ## Deploy to Firebase
 
-From the repository root:
+The Firebase CLI detects `package.json` in this directory as a Node.js
+codebase. For Python deployment, use an isolated staging copy without that
+file and remove the poker codebase's Node predeploy commands from the staging
+configuration. From the staging root, deploy the secure functions:
 
 ```bash
-firebase deploy --only functions:calculate_equity,functions:solve_holdem_spot
+firebase deploy --only functions:poker:calculate_equity_secure,functions:poker:solve_holdem_spot_secure
 ```
 
-Set `POKER_EQUITY_ENDPOINT` and `POKER_SOLVER_ENDPOINT` in the Next.js deployment to the deployed HTTPS URLs. If unset, Next.js uses local worker routes.
+Set `POKER_EQUITY_ENDPOINT` and `POKER_SOLVER_ENDPOINT` in the Next.js deployment to the deployed HTTPS URLs. If unset, Next.js uses the secure functions in production and local worker routes in development. The deployed workers require a registered Firebase ID token in the `Authorization: Bearer ...` header.
 
 ## Important Boundaries
 
@@ -68,4 +71,4 @@ Set `POKER_EQUITY_ENDPOINT` and `POKER_SOLVER_ENDPOINT` in the Next.js deploymen
 - Next.js validates requests and provides one stable application endpoint.
 - The Firebase Python function owns production calculation.
 - The development server is not for production deployment.
-- Public requests should later receive authentication and rate limits before removing cost caps.
+- Authentication does not limit usage or guarantee a billing cap.

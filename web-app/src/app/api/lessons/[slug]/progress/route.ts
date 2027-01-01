@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireRegisteredUser } from "@/lib/firebase/require-user";
 import { lessonRepository } from "@/lib/lessons/lessons";
 import {
   developmentProgressRepository,
@@ -10,6 +11,14 @@ type ProgressRouteContext = {
 };
 
 export async function GET(request: Request, context: ProgressRouteContext) {
+  const response = await getProgress(request, context);
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
+}
+
+async function getProgress(request: Request, context: ProgressRouteContext) {
+  const user = await requireRegisteredUser(request);
+  if (user instanceof NextResponse) return user;
   const { slug } = await context.params;
   const learnerId = new URL(request.url).searchParams.get("learnerId");
 
@@ -18,6 +27,9 @@ export async function GET(request: Request, context: ProgressRouteContext) {
       { error: "LEARNER_ID_REQUIRED", message: "Pass learnerId as a query parameter." },
       { status: 400 },
     );
+  }
+  if (learnerId !== user.uid) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
 
   if (!lessonRepository.findBySlug(slug)) {
@@ -32,6 +44,8 @@ export async function GET(request: Request, context: ProgressRouteContext) {
 }
 
 export async function POST(request: Request, context: ProgressRouteContext) {
+  const user = await requireRegisteredUser(request);
+  if (user instanceof NextResponse) return user;
   const { slug } = await context.params;
 
   if (!lessonRepository.findBySlug(slug)) {
@@ -47,6 +61,9 @@ export async function POST(request: Request, context: ProgressRouteContext) {
       { error: "INVALID_PROGRESS", issues: parsed.error.flatten() },
       { status: 400 },
     );
+  }
+  if (parsed.data.learnerId !== user.uid) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
 
   if (parsed.data.lessonSlug !== slug) {

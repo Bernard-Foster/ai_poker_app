@@ -27,6 +27,7 @@ import { useEffect, useRef, useState } from "react";
 import { AdSlot } from "@/components/ad-slot";
 import { AuthDialog } from "@/components/auth-dialog";
 import { useAuth } from "@/components/auth-provider";
+import { authenticatedFetch } from "@/lib/firebase/authenticated-fetch";
 import { MultiplayerView } from "@/components/multiplayer-view";
 import { RangeMatrix } from "@/components/range-matrix";
 import { botTemplates, defaultBotTemplate } from "@/lib/bots/templates";
@@ -102,7 +103,7 @@ async function tournamentResponseBody(response: Response) {
 }
 
 async function fetchTournamentHistory(tournamentId: string) {
-  const response = await fetch(`/api/tournament?tournamentId=${encodeURIComponent(tournamentId)}&history=true`, {
+  const response = await authenticatedFetch(`/api/tournament?tournamentId=${encodeURIComponent(tournamentId)}&history=true`, {
     cache: "no-store",
   });
   const body = await tournamentResponseBody(response);
@@ -311,7 +312,7 @@ export function PokerDashboard() {
             />
           )}
           {view === "dojo" && <DojoView onSignIn={() => setAuthOpen(true)} />}
-          {view === "tournament" && <TournamentView />}
+          {view === "tournament" && <TournamentView key={user?.uid ?? "guest"} onSignIn={() => setAuthOpen(true)} />}
           {view === "multiplayer" && <MultiplayerView onSignIn={() => setAuthOpen(true)} />}
           {view === "history" && <HistoryView key={user?.uid ?? "guest"} ownerId={user?.uid} />}
           {view === "ranges" && <RangeCalculatorView />}
@@ -341,6 +342,7 @@ function ReviewWorkspace({
   importedReviews: ReviewTemplate[];
   onReviewChange: (index: number) => void;
 }) {
+  const { user } = useAuth();
   const availableReviews = importedReviews.length > 0 ? importedReviews : reviewTemplates;
   const scenario = availableReviews[scenarioIndex % availableReviews.length];
   const streets = ["Preflop", "Flop", "Turn", "River"] as const;
@@ -397,9 +399,9 @@ function ReviewWorkspace({
   const equityRequestKey = equityRequest ? JSON.stringify(equityRequest) : "";
 
   useEffect(() => {
-    if (!equityRequestKey) return;
+    if (!equityRequestKey || !user || user.isAnonymous) return;
     const controller = new AbortController();
-    fetch("/api/equity", {
+    authenticatedFetch("/api/equity", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: equityRequestKey,
@@ -425,7 +427,7 @@ function ReviewWorkspace({
         });
       });
     return () => controller.abort();
-  }, [equityRequestKey]);
+  }, [equityRequestKey, user]);
 
   if (!activeDecision) return null;
   if (importedFile && importedReviews.length === 0) {
@@ -483,6 +485,10 @@ function ReviewWorkspace({
   const loadCoachExplanation = async () => {
     setCoachExpanded(true);
     if (coachLoading || coachExplanation) return;
+    if (importedFile) {
+      setCoachError("Imported hands need verified analysis before AI hand-review coaching.");
+      return;
+    }
 
     setCoachLoading(true);
     setCoachError("");
@@ -534,9 +540,13 @@ function ReviewWorkspace({
     };
 
     try {
+      const token = user ? await user.getIdToken() : null;
       const response = await fetch("/api/coach", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ facts }),
       });
       if (!response.ok || !response.body) {
@@ -1306,7 +1316,7 @@ function DojoView({ onSignIn }: { onSignIn: () => void }) {
   );
 }
 
-function TournamentView() {
+function TournamentView({ onSignIn }: { onSignIn: () => void }) {
   const { user } = useAuth();
   const defaultPreset = tournamentPresets.find(
     (preset) => preset.id === "classic-24",
@@ -1372,7 +1382,7 @@ function TournamentView() {
     setHistoryError(null);
     setHandHistory([]);
     try {
-      const response = await fetch("/api/tournament", {
+      const response = await authenticatedFetch("/api/tournament", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1399,7 +1409,7 @@ function TournamentView() {
     if (!run) return;
     setTournamentPending("act");
     try {
-      const response = await fetch("/api/tournament", {
+      const response = await authenticatedFetch("/api/tournament", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1425,7 +1435,7 @@ function TournamentView() {
     if (!run) return;
     setTournamentPending("next-hand");
     try {
-      const response = await fetch("/api/tournament", {
+      const response = await authenticatedFetch("/api/tournament", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "next-hand", tournamentId: run.id, expectedRevision: run.revision }),
@@ -1435,7 +1445,7 @@ function TournamentView() {
       setRun(body.tournament as TournamentSnapshot);
       setTournamentError(null);
     } catch (error) {
-      const snapshotResponse = await fetch(`/api/tournament?tournamentId=${run.id}`, {
+      const snapshotResponse = await authenticatedFetch(`/api/tournament?tournamentId=${run.id}`, {
         cache: "no-store",
       }).catch(() => null);
       if (snapshotResponse?.ok) {
@@ -1493,7 +1503,7 @@ function TournamentView() {
       } : current);
       seconds += 1;
       if (seconds % 10 !== 0) return;
-      void fetch(`/api/tournament?tournamentId=${tournamentId}`, {
+      void authenticatedFetch(`/api/tournament?tournamentId=${tournamentId}`, {
         cache: "no-store",
       })
         .then(async (response) => {
@@ -1538,7 +1548,7 @@ function TournamentView() {
     <div className="view-shell">
       <div className="view-heading">
         <div><span className="eyebrow">Bot tournament lab</span><h2>Build a field that attacks your leak</h2></div>
-        <button className="primary-button" type="button" disabled={tournamentBusy || !stackIsValid} onClick={() => void startTournament()}><Play size={16} />{tournamentPending === "start" ? "Starting" : run ? "Restart tournament" : "Start tournament"}</button>
+        <button className="primary-button" type="button" disabled={tournamentBusy || !stackIsValid} onClick={() => user && !user.isAnonymous ? void startTournament() : onSignIn()}><Play size={16} />{tournamentPending === "start" ? "Starting" : !user || user.isAnonymous ? "Sign in to play" : run ? "Restart tournament" : "Start tournament"}</button>
       </div>
       {tournamentError && <div className="field-error tournament-error">{tournamentError}</div>}
       {connectionError && <div className="field-error tournament-error" role="alert">Tournament connection: {connectionError}</div>}
@@ -1805,10 +1815,48 @@ function TournamentView() {
 }
 
 function BotDecisionReplayPanel({ hand }: { hand: TournamentHandHistory }) {
+  const { user } = useAuth();
   const replays = replayBotActions(hand.actions);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [explanations, setExplanations] = useState<Record<number, {
+    loading: boolean;
+    text?: string;
+    error?: string;
+  }>>({});
   if (replays.length === 0) return null;
   const active = replays[Math.min(activeIndex, replays.length - 1)];
+  const explanation = explanations[active.sequence];
+
+  const explainDecision = async () => {
+    const sequence = active.sequence;
+    setExplanations((current) => ({ ...current, [sequence]: { loading: true } }));
+    try {
+      const token = user ? await user.getIdToken() : null;
+      const response = await fetch("/api/bot-trace-coach", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ hand, actionSequence: sequence }),
+      });
+      if (!response.ok) {
+        const body = await response.json() as { message?: string; error?: string };
+        throw new Error(body.message ?? body.error ?? "AI explanation unavailable.");
+      }
+      const text = await response.text();
+      if (!text.trim()) throw new Error("The AI coach returned an empty explanation.");
+      setExplanations((current) => ({ ...current, [sequence]: { loading: false, text } }));
+    } catch (error) {
+      setExplanations((current) => ({
+        ...current,
+        [sequence]: {
+          loading: false,
+          error: error instanceof Error ? error.message : "AI explanation unavailable.",
+        },
+      }));
+    }
+  };
 
   return (
     <section className="bot-logic-replay" aria-label="Bot decision logic replay">
@@ -1848,6 +1896,19 @@ function BotDecisionReplayPanel({ hand }: { hand: TournamentHandHistory }) {
         ))}
       </div>
       <div className="bot-replay-defense"><Sparkles size={15} /><p><strong>Defensive read</strong>{active.defensiveRead}</p></div>
+      <div className="bot-replay-ai">
+        {active.source === "exact-trace" ? (
+          <>
+            <button className="secondary-button" type="button" disabled={explanation?.loading} onClick={() => void explainDecision()}>
+              {explanation?.loading ? "Gemini is analyzing…" : explanation?.text ? "Regenerate AI explanation" : "Explain this bot decision with AI"}
+            </button>
+            <small>Uses this completed hand and recorded bot trace. AI interpretations can be wrong.</small>
+            {explanation?.loading && <p role="status">Analyzing the recorded decision…</p>}
+            {explanation?.error && <p className="field-error" role="alert">{explanation.error}</p>}
+            {explanation?.text && <div className="bot-replay-ai-response"><strong>AI explanation</strong><p>{explanation.text}</p></div>}
+          </>
+        ) : <small>AI explanation requires a complete recorded bot trace.</small>}
+      </div>
     </section>
   );
 }
@@ -1953,7 +2014,7 @@ function RangeCalculatorView() {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/equity", {
+      const response = await authenticatedFetch("/api/equity", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ranges, board, iterations }),

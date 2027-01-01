@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireRegisteredUser } from "@/lib/firebase/require-user";
 import {
   parseBotTraceCoachBody,
   promptFromBotTraceCoachRequest,
@@ -9,6 +10,8 @@ function errorResponse(code: string, status: number) {
 }
 
 export async function POST(request: Request) {
+  const user = await requireRegisteredUser(request);
+  if (user instanceof NextResponse) return user;
   let input;
   try {
     input = parseBotTraceCoachBody(await request.text());
@@ -43,7 +46,10 @@ export async function POST(request: Request) {
   try {
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
       body: JSON.stringify({
         promptVersion: prepared.prompt.promptVersion,
         systemInstruction: prepared.prompt.systemInstruction,

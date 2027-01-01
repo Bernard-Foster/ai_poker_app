@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireRegisteredUser } from "@/lib/firebase/require-user";
 import { lessonRepository } from "@/lib/lessons/lessons";
 
 const attemptSchema = z.object({
@@ -13,6 +14,8 @@ type AttemptRouteContext = {
 };
 
 export async function POST(request: Request, context: AttemptRouteContext) {
+  const user = await requireRegisteredUser(request);
+  if (user instanceof NextResponse) return user;
   const { slug } = await context.params;
   const lesson = lessonRepository.findBySlug(slug);
 

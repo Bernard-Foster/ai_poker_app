@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { hasValidFirebaseSession } from "@/lib/firebase/server-auth";
+import { requireRegisteredUser } from "@/lib/firebase/require-user";
 import { lessonRepository } from "@/lib/lessons/lessons";
 import { getMediaUrl } from "@/lib/media/content-cdn";
 
@@ -8,6 +8,14 @@ type LessonRouteContext = {
 };
 
 export async function GET(request: Request, context: LessonRouteContext) {
+  const response = await getLesson(request, context);
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
+}
+
+async function getLesson(request: Request, context: LessonRouteContext) {
+  const user = await requireRegisteredUser(request);
+  if (user instanceof NextResponse) return user;
   const { slug } = await context.params;
   const lesson = lessonRepository.findBySlug(slug);
 
@@ -18,13 +26,12 @@ export async function GET(request: Request, context: LessonRouteContext) {
     );
   }
 
-  const canAccessPremium = await hasValidFirebaseSession(request);
   const response = {
     ...lesson,
-    premiumAccess: canAccessPremium,
+    premiumAccess: true,
     steps: lesson.steps.map((step) => ({
       ...step,
-      videoUrl: canAccessPremium && step.videoAssetId
+      videoUrl: step.videoAssetId
         ? getMediaUrl(step.videoAssetId)
         : null,
       question: step.question
@@ -38,11 +45,5 @@ export async function GET(request: Request, context: LessonRouteContext) {
     })),
   };
 
-  return NextResponse.json(response, {
-    headers: {
-      "Cache-Control": canAccessPremium
-        ? "private, no-store"
-        : "public, max-age=300, stale-while-revalidate=3600",
-    },
-  });
+  return NextResponse.json(response);
 }

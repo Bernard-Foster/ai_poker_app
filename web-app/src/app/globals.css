@@ -2976,6 +2976,21 @@ a:focus-visible {
   text-transform: uppercase;
 }
 
+.bot-replay-ai {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+
+.bot-replay-ai small {
+  color: var(--muted);
+}
+
+.bot-replay-ai-response p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .live-tournament-header {
   display: flex;
   align-items: center;

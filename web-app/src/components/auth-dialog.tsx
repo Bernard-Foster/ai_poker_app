@@ -40,6 +40,7 @@ export function AuthDialog({
   onClose: () => void;
 }) {
   const { user } = useAuth();
+  const registeredUser = user && !user.isAnonymous ? user : null;
   const [mode, setMode] = useState<AuthMode>("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -133,11 +134,11 @@ export function AuthDialog({
           <X size={18} />
         </button>
         <span className="eyebrow">RiverLab account</span>
-        <h2 id="auth-title">{user ? "Your account" : mode === "signin" ? "Welcome back" : "Create your account"}</h2>
-        {user ? (
+        <h2 id="auth-title">{registeredUser ? "Your account" : mode === "signin" ? "Welcome back" : "Create your account"}</h2>
+        {registeredUser ? (
           <div className="auth-account">
-            <span className="auth-avatar">{(user.displayName || user.email || "R")[0].toUpperCase()}</span>
-            <div><strong>{user.displayName || "RiverLab player"}</strong><small>{user.email}</small></div>
+            <span className="auth-avatar">{(registeredUser.displayName || registeredUser.email || "R")[0].toUpperCase()}</span>
+            <div><strong>{registeredUser.displayName || "RiverLab player"}</strong><small>{registeredUser.email}</small></div>
             <button className="secondary-button auth-signout" type="button" disabled={busy} onClick={() => void logOut()}>
               <LogOut size={15} /> Sign out
             </button>

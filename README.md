@@ -15,6 +15,8 @@ The active web application lives in `web-app/` and the Firebase backend lives in
 - **History and review:** completed hands can be exported during a tournament,
   including after elimination. Saved hands can also be exported from History;
   Progress shows bot tendencies and sample-aware drill suggestions.
+  Imported reviews keep their analysis panel, but need an opponent range and
+  verified analysis before AI hand-review coaching is available.
 - **Server-backed games:** tournament checkpoints are stored in Firestore so a
   server restart or a different instance does not discard an active game.
 - **Multiplayer MVP:** signed-in players can create or join an invited room,

@@ -1446,15 +1446,6 @@ a:focus-visible {
   text-transform: uppercase;
 }
 
-.dashboard-grid--imported {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.dashboard-grid--imported .content-column {
-  width: min(100%, 1_100px);
-  justify-self: center;
-}
-
 .section-heading,
 .view-heading,
 .panel-heading {
@@ -2047,6 +2038,10 @@ a:focus-visible {
 .coach-panel {
   background: #fffdf7;
   border-top: 3px solid var(--amber);
+}
+
+.review-signin {
+  margin-top: 10px;
 }
 
 .coach-title {

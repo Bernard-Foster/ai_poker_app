@@ -305,6 +305,8 @@ export function PokerDashboard() {
               scenarioIndex={reviewIndex}
               importedFile={importedFile}
               importedReviews={importedReviews}
+              onSignIn={() => setAuthOpen(true)}
+              onOpenRanges={() => navigate("ranges")}
               onReviewChange={(nextIndex) => {
                 setReviewIndex(nextIndex);
                 setAnswer(null);
@@ -315,7 +317,7 @@ export function PokerDashboard() {
           {view === "tournament" && <TournamentView key={user?.uid ?? "guest"} onSignIn={() => setAuthOpen(true)} />}
           {view === "multiplayer" && <MultiplayerView onSignIn={() => setAuthOpen(true)} />}
           {view === "history" && <HistoryView key={user?.uid ?? "guest"} ownerId={user?.uid} />}
-          {view === "ranges" && <RangeCalculatorView />}
+          {view === "ranges" && <RangeCalculatorView onSignIn={() => setAuthOpen(true)} />}
           {view === "progress" && <ProgressView key={user?.uid ?? "guest"} ownerId={user?.uid} />}
         </main>
       </div>
@@ -332,6 +334,8 @@ function ReviewWorkspace({
   scenarioIndex,
   importedFile,
   importedReviews,
+  onSignIn,
+  onOpenRanges,
   onReviewChange,
 }: {
   answer: string | null;
@@ -340,9 +344,12 @@ function ReviewWorkspace({
   scenarioIndex: number;
   importedFile: { name: string; hands: number; errors: number } | null;
   importedReviews: ReviewTemplate[];
+  onSignIn: () => void;
+  onOpenRanges: () => void;
   onReviewChange: (index: number) => void;
 }) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const canAnalyze = !!user && !user.isAnonymous;
   const availableReviews = importedReviews.length > 0 ? importedReviews : reviewTemplates;
   const scenario = availableReviews[scenarioIndex % availableReviews.length];
   const streets = ["Preflop", "Flop", "Turn", "River"] as const;
@@ -483,12 +490,9 @@ function ReviewWorkspace({
   };
 
   const loadCoachExplanation = async () => {
+    if (!user || user.isAnonymous || importedFile) return;
     setCoachExpanded(true);
     if (coachLoading || coachExplanation) return;
-    if (importedFile) {
-      setCoachError("Imported hands need verified analysis before AI hand-review coaching.");
-      return;
-    }
 
     setCoachLoading(true);
     setCoachError("");
@@ -540,12 +544,12 @@ function ReviewWorkspace({
     };
 
     try {
-      const token = user ? await user.getIdToken() : null;
+      const token = await user.getIdToken();
       const response = await fetch("/api/coach", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ facts }),
       });
@@ -570,7 +574,7 @@ function ReviewWorkspace({
   };
 
   return (
-    <div className={`dashboard-grid ${importedFile ? "dashboard-grid--imported" : ""}`}>
+    <div className="dashboard-grid">
       <section className="content-column">
         <div className="section-heading">
           <div>
@@ -828,72 +832,96 @@ function ReviewWorkspace({
         </div>}
       </section>
 
-      {!importedFile && <aside className="right-column">
+      <aside className="right-column" aria-label="Hand review analysis">
         <section className="coach-panel">
           <div className="coach-title">
             <span className="coach-icon"><Sparkles size={17} /></span>
-            <div><strong>Coach note</strong><small>Calculated context</small></div>
+            <div><strong>Coach note</strong><small>{importedFile ? "Recorded hand" : "Calculated context"}</small></div>
           </div>
-          <p className="coach-lede">{activeDecision.coach.lede}</p>
-          <p>{activeDecision.coach.summary}</p>
-          {coachExpanded && (
-            <div className="coach-expanded">
-              <p>The recommendation assumes the villain range shown below. Tightening it materially can change which action is best.</p>
-              {coachLoading && <p className="coach-status">Coach is reading the verified facts...</p>}
-              {coachExplanation && <p className="coach-ai-response">{coachExplanation}</p>}
-              {coachError && <p className="coach-error">{coachError}</p>}
-            </div>
+          {importedFile ? (
+            <>
+              <p className="coach-lede">Analysis not yet available</p>
+              <p>Imported hands need an opponent range estimate and verified analysis before AI coaching, even after signing in.</p>
+            </>
+          ) : (
+            <>
+              <p className="coach-lede">{activeDecision.coach.lede}</p>
+              <p>{activeDecision.coach.summary}</p>
+              {coachExpanded && canAnalyze && (
+                <div className="coach-expanded">
+                  <p>The recommendation assumes the villain range shown below. Tightening it materially can change which action is best.</p>
+                  {coachLoading && <p className="coach-status">Coach is reading the verified facts...</p>}
+                  {coachExplanation && <p className="coach-ai-response">{coachExplanation}</p>}
+                  {coachError && <p className="coach-error">{coachError}</p>}
+                </div>
+              )}
+              <div className="coach-metric"><span>{practiceMode === "branch" ? "Branch path" : "Confidence"}</span><strong>{practiceMode === "branch" ? `${branchSession?.history.length ?? 0} ${(branchSession?.history.length ?? 0) === 1 ? "decision" : "decisions"}` : verifiedHeroEquity - requiredEquity > 8 ? "High" : "Medium"}</strong></div>
+            </>
           )}
-          <div className="coach-metric"><span>{practiceMode === "branch" ? "Branch path" : "Confidence"}</span><strong>{practiceMode === "branch" ? `${branchSession?.history.length ?? 0} ${(branchSession?.history.length ?? 0) === 1 ? "decision" : "decisions"}` : verifiedHeroEquity - requiredEquity > 8 ? "High" : "Medium"}</strong></div>
-          <button className="coach-link" type="button" onClick={() => {
-            if (coachExpanded) setCoachExpanded(false);
-            else void loadCoachExplanation();
-          }} disabled={coachLoading}>{coachExpanded ? "Hide details" : "Open full explanation"} <ChevronRight size={15} /></button>
+          {!canAnalyze ? (
+            <button className="primary-button review-signin" type="button" disabled={authLoading} onClick={onSignIn}>
+              <Sparkles size={15} />Sign in to analyze
+            </button>
+          ) : !importedFile && (
+            <button className="coach-link" type="button" onClick={() => {
+              if (coachExpanded) setCoachExpanded(false);
+              else void loadCoachExplanation();
+            }} disabled={coachLoading}>{coachExpanded ? "Hide details" : "Open full explanation"} <ChevronRight size={15} /></button>
+          )}
         </section>
 
-        <section className="metric-row">
+        {!importedFile && <section className="metric-row">
           <div><Flame size={17} /><span>Review streak</span><strong>6 hands</strong></div>
           <div><Activity size={17} /><span>Decision score</span><strong>78</strong></div>
-        </section>
+        </section>}
 
         <section className="range-panel">
-          <div className="panel-heading"><strong>Villain range</strong><span>{rangeComboCount(scenario.range, [...scenario.heroCards, ...activeBoard])} of {rangeComboCount(scenario.range)} combos</span></div>
-          <p className="range-summary">{scenario.range.summary}</p>
-          <div className="range-matrix range-matrix--review" aria-label="Opponent range matrix">
-            {rangeRows(scenario.range, [...scenario.heroCards, ...activeBoard]).flat().map((cell) => (
-              <span
-                className={`range-matrix-cell ${cell.category ? `range-matrix-cell--${cell.category}` : ""} ${cell.blocked ? "range-matrix-cell--blocked" : ""} ${cell.partiallyBlocked ? "range-matrix-cell--partial" : ""}`}
-                key={cell.label}
-                title={cell.blocked ? `${cell.label}: impossible from known cards` : cell.category ? `${cell.label}: ${cell.combos} available combos, ${cell.category}` : `${cell.label}: ${cell.combos} available combos, outside modeled range`}
-                aria-label={cell.blocked ? `${cell.label}, blocked by known cards` : cell.category ? `${cell.label}, ${cell.combos} combos, ${cell.category}` : `${cell.label}, ${cell.combos} combos, outside modeled range`}
-              >{cell.label}</span>
-            ))}
-          </div>
-          <div className="range-legend">
-            <span><i className="raise" />Value {rangeCategoryCount(scenario.range, "value", [...scenario.heroCards, ...activeBoard])}</span>
-            <span><i className="call" />Call {rangeCategoryCount(scenario.range, "call", [...scenario.heroCards, ...activeBoard])}</span>
-            <span><i className="bluff" />Bluff {rangeCategoryCount(scenario.range, "bluff", [...scenario.heroCards, ...activeBoard])}</span>
-            <span><i className="known" />Removed / blocked</span>
-          </div>
-          <p className="range-removal-note">Striped cells lose known-card combos. Dark cells are impossible.</p>
-          <div className="range-context">
-            <span>{scenario.range.confidence} confidence</span>
-            <span>{scenario.range.isRangeSensitive ? "Range-sensitive" : "Stable range"}</span>
-            <span>{scenario.range.source}</span>
-          </div>
-          <ul className="range-rationale">
-            {scenario.range.rationale.map((reason) => <li key={reason}>{reason}</li>)}
-          </ul>
+          <div className="panel-heading"><strong>Villain range</strong><span>{importedFile ? "Not calculated" : `${rangeComboCount(scenario.range, [...scenario.heroCards, ...activeBoard])} of ${rangeComboCount(scenario.range)} combos`}</span></div>
+          {importedFile ? (
+            <>
+              <p className="range-summary">No opponent range was estimated for this hand. Enter your own assumptions in the equity calculator.</p>
+              <button className="coach-link" type="button" onClick={onOpenRanges}>Open equity calculator <ChevronRight size={15} /></button>
+            </>
+          ) : (
+            <>
+              <p className="range-summary">{scenario.range.summary}</p>
+              <div className="range-matrix range-matrix--review" aria-label="Opponent range matrix">
+                {rangeRows(scenario.range, [...scenario.heroCards, ...activeBoard]).flat().map((cell) => (
+                  <span
+                    className={`range-matrix-cell ${cell.category ? `range-matrix-cell--${cell.category}` : ""} ${cell.blocked ? "range-matrix-cell--blocked" : ""} ${cell.partiallyBlocked ? "range-matrix-cell--partial" : ""}`}
+                    key={cell.label}
+                    title={cell.blocked ? `${cell.label}: impossible from known cards` : cell.category ? `${cell.label}: ${cell.combos} available combos, ${cell.category}` : `${cell.label}: ${cell.combos} available combos, outside modeled range`}
+                    aria-label={cell.blocked ? `${cell.label}, blocked by known cards` : cell.category ? `${cell.label}, ${cell.combos} combos, ${cell.category}` : `${cell.label}, ${cell.combos} combos, outside modeled range`}
+                  >{cell.label}</span>
+                ))}
+              </div>
+              <div className="range-legend">
+                <span><i className="raise" />Value {rangeCategoryCount(scenario.range, "value", [...scenario.heroCards, ...activeBoard])}</span>
+                <span><i className="call" />Call {rangeCategoryCount(scenario.range, "call", [...scenario.heroCards, ...activeBoard])}</span>
+                <span><i className="bluff" />Bluff {rangeCategoryCount(scenario.range, "bluff", [...scenario.heroCards, ...activeBoard])}</span>
+                <span><i className="known" />Removed / blocked</span>
+              </div>
+              <p className="range-removal-note">Striped cells lose known-card combos. Dark cells are impossible.</p>
+              <div className="range-context">
+                <span>{scenario.range.confidence} confidence</span>
+                <span>{scenario.range.isRangeSensitive ? "Range-sensitive" : "Stable range"}</span>
+                <span>{scenario.range.source}</span>
+              </div>
+              <ul className="range-rationale">
+                {scenario.range.rationale.map((reason) => <li key={reason}>{reason}</li>)}
+              </ul>
+            </>
+          )}
         </section>
 
         <AdSlot placement="sidebar" />
 
-        <section className="next-drill">
+        {!importedFile && <section className="next-drill">
           <div className="next-drill-icon"><Play size={16} /></div>
           <div><span>Next drill</span><strong>River bluff catching</strong><small>8 min · 10 decisions</small></div>
           <ChevronRight size={17} />
-        </section>
-      </aside>}
+        </section>}
+      </aside>
     </div>
   );
 }
@@ -2002,7 +2030,8 @@ function HistoryView({ ownerId }: { ownerId?: string }) {
   );
 }
 
-function RangeCalculatorView() {
+function RangeCalculatorView({ onSignIn }: { onSignIn: () => void }) {
+  const { user, loading: authLoading } = useAuth();
   const [ranges, setRanges] = useState(["AA,KK,AKs", "QQ-TT,AQs+,AQo"]);
   const [board, setBoard] = useState("");
   const [iterations, setIterations] = useState(25_000);
@@ -2034,7 +2063,7 @@ function RangeCalculatorView() {
     <div className="view-shell">
       <div className="view-heading equity-heading">
         <div><span className="eyebrow">PokerKit range engine</span><h2>Equity Calculator</h2><p>Compare exact hands or PokerStove ranges with shared cards and card-removal rules.</p></div>
-        <button className="primary-button equity-run" type="button" onClick={() => void calculate()} disabled={loading}><Activity size={16} />{loading ? "Calculating" : "Run equity"}</button>
+        <button className="primary-button equity-run" type="button" onClick={() => user && !user.isAnonymous ? void calculate() : onSignIn()} disabled={loading || authLoading}><Activity size={16} />{loading ? "Calculating" : !user || user.isAnonymous ? "Sign in to calculate" : "Run equity"}</button>
       </div>
       <div className="equity-workspace">
         <section className="lab-panel equity-inputs">
